@@ -1,0 +1,5 @@
+{
+  "name": "OmniOS",
+  "description": "A living 4D AI agent and operating system with multiple workspaces and tools.",
+  "requestFramePermissions": ["camera", "microphone"]
+}
