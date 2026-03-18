@@ -310,6 +310,26 @@ function FaceTimeAvatar(props: any) {
   var agentRole = props.role || "AI Core";
   var speaking = props.speaking || false;
   
+  var [internalStream, setInternalStream] = useState<MediaStream | null>(null);
+
+  useEffect(() => {
+    if (props.cameraEnabled && !props.localStream && !internalStream) {
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 160, height: 120 }, audio: false })
+        .then(stream => setInternalStream(stream))
+        .catch(err => console.error("Camera access denied in FaceTimeAvatar", err));
+    } else if (!props.cameraEnabled && internalStream) {
+      internalStream.getTracks().forEach(t => t.stop());
+      setInternalStream(null);
+    }
+    return () => {
+      if (internalStream) {
+        internalStream.getTracks().forEach(t => t.stop());
+      }
+    };
+  }, [props.cameraEnabled, props.localStream, internalStream]);
+
+  var activeStream = props.localStream || internalStream;
+
   return (
     <div style={{ 
       position: "relative", 
@@ -335,14 +355,14 @@ function FaceTimeAvatar(props: any) {
       `}</style>
       
       {/* FaceTime HUD */}
-      {!props.disabled && (
+      {!props.disabled && !props.minimal && (
         <div style={{ position: "absolute", top: 10, left: 12, display: "flex", alignItems: "center", gap: 6, zIndex: 20 }}>
           <div style={{ width: 8, height: 8, borderRadius: "50%", background: speaking ? "#00ffcc" : props.typing ? "#ffd700" : "#4b5563", boxShadow: speaking ? "0 0 12px #00ffcc" : props.typing ? "0 0 12px #ffd700" : "none", animation: (speaking || props.typing) ? "pulse 1s infinite" : "none", transition: "background 0.3s" }} />
           <span style={{ fontSize: 8, color: props.typing ? "#ffd700" : "#00ffcc", textTransform: "uppercase", letterSpacing: 1.5, fontWeight: "900", textShadow: `0 0 8px ${props.typing ? "rgba(255,215,0,0.6)" : "rgba(0,255,204,0.6)"}` }}>{agentName} {props.typing ? "TYPING..." : "LIVE"}</span>
         </div>
       )}
 
-      {!props.disabled && (
+      {!props.disabled && !props.minimal && (
         <div style={{ position: "absolute", top: 10, right: 12, zIndex: 20, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
           <div 
             title={props.nemoStatus === "active" ? "NemoClaw is currently processing..." : props.nemoStatus === "error" ? "NemoClaw connection error" : "NemoClaw Connected"}
@@ -373,36 +393,20 @@ function FaceTimeAvatar(props: any) {
       )}
       
       <div style={{ animation: props.disabled ? "none" : `flicker_${uid} 0.15s infinite`, display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%" }}>
-        <OmniAvatar {...props} size={s} minimal={true} />
-      </div>
-
-      {/* Local Video PIP */}
-      {props.cameraEnabled && !props.disabled && props.localStream && (
-        <div style={{ 
-          position: "absolute", 
-          bottom: 60, 
-          right: 12, 
-          width: 80, 
-          height: 110, 
-          borderRadius: 12, 
-          overflow: "hidden", 
-          border: "1px solid rgba(0,255,255,0.5)", 
-          boxShadow: "0 8px 20px rgba(0,0,0,0.6)",
-          zIndex: 30,
-          background: "#000"
-        }}>
+        {props.cameraEnabled && !props.disabled && activeStream ? (
           <video 
             autoPlay 
             playsInline 
             muted 
-            ref={(v) => { if(v && props.localStream) v.srcObject = props.localStream; }}
+            ref={(v) => { if(v && activeStream) v.srcObject = activeStream; }}
             style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scaleX(-1)" }} 
           />
-          <div style={{ position: "absolute", bottom: 4, left: 4, fontSize: 5, color: "#00ffcc", background: "rgba(0,0,0,0.5)", padding: "1px 3px", borderRadius: 2 }}>USER_CAM</div>
-        </div>
-      )}
+        ) : (
+          <OmniAvatar {...props} size={s} minimal={true} />
+        )}
+      </div>
 
-      {!props.disabled && (
+      {!props.disabled && !props.minimal && (
         <>
           <div style={{ position: "absolute", top: 10, left: 10, fontSize: 6, color: "#00ffff", fontFamily: "'JetBrains Mono', monospace", opacity: 0.6, zIndex: 10 }}>
             TRANS [●] {new Date().toLocaleTimeString()}
@@ -415,7 +419,7 @@ function FaceTimeAvatar(props: any) {
       )}
 
       {/* FaceTime Controls */}
-      {!props.disabled && (
+      {!props.disabled && !props.minimal && (
         <div style={{ position: "absolute", bottom: 15, display: "flex", gap: 15, zIndex: 20 }}>
           <div 
             onClick={props.onToggleMic}
@@ -439,7 +443,7 @@ function FaceTimeAvatar(props: any) {
       )}
 
       {/* Signal Strength */}
-      {!props.disabled && (
+      {!props.disabled && !props.minimal && (
         <div style={{ position: "absolute", bottom: 12, right: 15, display: "flex", gap: 3, alignItems: "flex-end" }}>
           {[8, 12, 16, 20].map((h, i) => (
             <div key={i} style={{ width: 3, height: h, background: i < 3 ? "#00ffcc" : "rgba(255,255,255,0.25)", borderRadius: 1.5 }} />
@@ -845,7 +849,7 @@ function PhoneApp({ agentStates, callHistory, onStartCall }: any) {
 }
 
 /* ═══ NEMOCLAW HUB — Multi-Agent Control Center ═══ */
-function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessages, liveLogs, setLiveLogs, nemoStatus, onToggleMic, onToggleCamera, micEnabled, cameraEnabled, cameraRef, cameraStream, configPresets, savePreset, toast, onStartCall, autoBuildActive, setAutoBuildActive, autoBuildDuration, setAutoBuildDuration, autoBuildEndTime, setAutoBuildEndTime, callHistory }: any) {
+function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessages, liveLogs, setLiveLogs, nemoStatus, onToggleMic, onToggleCamera, micEnabled, cameraEnabled, cameraRef, cameraStream, configPresets, savePreset, toast, onStartCall, autoBuildActive, setAutoBuildActive, autoBuildDuration, setAutoBuildDuration, autoBuildEndTime, setAutoBuildEndTime, callHistory, agentChatInput, setAgentChatInput, agentChatTo, setAgentChatTo }: any) {
   const [typingAgents, setTypingAgents] = useState<string[]>([]);
   const [newAgentName, setNewAgentName] = useState("");
 
@@ -1312,6 +1316,91 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
                 </div>
               )}
             </div>
+            <div style={{ display: "flex", gap: 4, marginTop: 4, alignItems: "center" }}>
+              <select 
+                value={agentChatTo} 
+                onChange={(e) => setAgentChatTo(e.target.value)}
+                style={{ background: "rgba(0,0,0,0.5)", color: "#00ffff", border: "1px solid rgba(0,255,255,0.3)", borderRadius: 4, padding: "4px", fontSize: 9, outline: "none" }}
+              >
+                {agentStates.map((a: any) => <option key={a.id} value={a.name}>{a.name}</option>)}
+              </select>
+              <input 
+                type="text" 
+                value={agentChatInput} 
+                onChange={(e) => setAgentChatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && agentChatInput.trim()) {
+                    const newMsg = {
+                      id: "m-" + Date.now(),
+                      from: "User",
+                      to: agentChatTo,
+                      text: agentChatInput.trim(),
+                      ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                      status: "sent"
+                    };
+                    setAgentMessages((prev: any) => [newMsg, ...prev]);
+                    setAgentChatInput("");
+                    
+                    // Simulate response
+                    setTimeout(() => {
+                      setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
+                      setTimeout(() => {
+                        setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
+                        const replyMsg = {
+                          id: "m-" + Date.now() + 1,
+                          from: agentChatTo,
+                          to: "User",
+                          text: `Received your message: "${newMsg.text}". Processing request.`,
+                          ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                          status: "delivered",
+                          replyTo: newMsg.id
+                        };
+                        setAgentMessages((prev: any) => [replyMsg, ...prev]);
+                      }, 1000);
+                    }, 500);
+                  }
+                }}
+                placeholder="Message agent..." 
+                style={{ flex: 1, background: "rgba(0,0,0,0.5)", color: "#fff", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 4, padding: "4px 8px", fontSize: 9, outline: "none" }}
+              />
+              <button 
+                onClick={() => {
+                  if (agentChatInput.trim()) {
+                    const newMsg = {
+                      id: "m-" + Date.now(),
+                      from: "User",
+                      to: agentChatTo,
+                      text: agentChatInput.trim(),
+                      ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                      status: "sent"
+                    };
+                    setAgentMessages((prev: any) => [newMsg, ...prev]);
+                    setAgentChatInput("");
+                    
+                    // Simulate response
+                    setTimeout(() => {
+                      setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
+                      setTimeout(() => {
+                        setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
+                        const replyMsg = {
+                          id: "m-" + Date.now() + 1,
+                          from: agentChatTo,
+                          to: "User",
+                          text: `Received your message: "${newMsg.text}". Processing request.`,
+                          ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                          status: "delivered",
+                          replyTo: newMsg.id
+                        };
+                        setAgentMessages((prev: any) => [replyMsg, ...prev]);
+                      }, 1000);
+                    }, 500);
+                  }
+                }}
+                style={{ background: "#ff0088", color: "#fff", border: "none", borderRadius: 4, padding: "4px 8px", fontSize: 9, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+              >
+                <Send size={10} />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1446,6 +1535,31 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
                       </div>
                     ))}
                   </div>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <label style={{ fontSize: 8, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1 }}>Preferences</label>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "rgba(255,255,255,0.03)", borderRadius: 6 }}>
+                      <span style={{ fontSize: 10, color: "#e2e8f0" }}>Auto-start on boot</span>
+                      <Tog on={editingAgent.autoStart !== false} onToggle={() => updateAgent(editingAgent.id, { autoStart: !(editingAgent.autoStart !== false) })} color="#00ffff" />
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "rgba(255,255,255,0.03)", borderRadius: 6 }}>
+                      <span style={{ fontSize: 10, color: "#e2e8f0" }}>Verbose Logging</span>
+                      <Tog on={editingAgent.verboseLogging === true} onToggle={() => updateAgent(editingAgent.id, { verboseLogging: !(editingAgent.verboseLogging === true) })} color="#00ffff" />
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <label style={{ fontSize: 8, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1 }}>Startup Commands</label>
+                  <textarea 
+                    className="inp" 
+                    value={editingAgent.startupCommands || ""} 
+                    onChange={(e) => updateAgent(editingAgent.id, { startupCommands: e.target.value })} 
+                    placeholder="Enter commands to run on agent startup (one per line)..."
+                    style={{ fontSize: 10, minHeight: 60, resize: "vertical", fontFamily: "'JetBrains Mono', monospace" }}
+                  />
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1872,7 +1986,8 @@ export default function App() {
   var [omniEmotion, setOmniEmotion] = useState("neutral");
   var [voiceEnabled, setVoiceEnabled] = useState(false);
   var [cameraEnabled, setCameraEnabled] = useState(false);
-  var [micEnabled, setMicEnabled] = useState(true);
+  var [micEnabled, setMicEnabled] = useState(false);
+  var [micStream, setMicStream] = useState<MediaStream | null>(null);
   var [nemoStatus, setNemoStatus] = useState("connected"); // connected, active, error
   var [isListening, setIsListening] = useState(false);
   var [featureMode, setFeatureMode] = useState("research"); // research, coding, music, images, videos
@@ -2008,6 +2123,16 @@ export default function App() {
   var [omniVolume, setOmniVolume] = useState(1);
   var [omniPitch, setOmniPitch] = useState(1);
   var [omniRate, setOmniRate] = useState(1);
+  var [omniVoice, setOmniVoice] = useState("");
+  var [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+
+  useEffect(() => {
+    const loadVoices = () => {
+      setAvailableVoices(window.speechSynthesis.getVoices());
+    };
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }, []);
   var chatEnd = useRef<any>(null);
 
   useEffect(() => {
@@ -2287,6 +2412,14 @@ export default function App() {
   useEffect(function(){if(tEnd.current)tEnd.current.scrollIntoView({behavior:"smooth"})},[tLines]);
   useEffect(function(){if(ocEnd.current)ocEnd.current.scrollIntoView({behavior:"smooth"})},[ocMsgs]);
 
+  useEffect(() => {
+    return () => {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach((t: any) => t.stop());
+      }
+    };
+  }, [cameraStream]);
+
   var toggleCamera = useCallback(async function(){
     if(cameraEnabled&&cameraStream){
       cameraStream.getTracks().forEach(function(t: any){t.stop()});
@@ -2298,13 +2431,43 @@ export default function App() {
     }catch(e){toast("Camera denied","warning")}
   },[cameraEnabled,cameraStream,toast]);
 
-  var toggleMic = useCallback(function() {
-    setMicEnabled(function(p) {
-      const next = !p;
-      toast(next ? "Microphone enabled" : "Microphone disabled", next ? "info" : "warning");
-      return next;
-    });
-  }, [toast]);
+  useEffect(() => {
+    return () => {
+      if (micStream) {
+        micStream.getTracks().forEach((t: any) => t.stop());
+      }
+    };
+  }, [micStream]);
+
+  var toggleMic = useCallback(async function() {
+    if (micEnabled && micStream) {
+      micStream.getTracks().forEach(function(t: any){t.stop()});
+      setMicStream(null);
+      setMicEnabled(false);
+      toast("Microphone disabled", "warning");
+      return;
+    } else if (micEnabled && !micStream) {
+      setMicEnabled(false);
+      toast("Microphone disabled", "warning");
+      return;
+    }
+    try {
+      var stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          sampleRate: 48000,
+        }
+      });
+      setMicStream(stream);
+      setMicEnabled(true);
+      toast("Microphone enabled with advanced processing", "info");
+    } catch (e) {
+      toast("Microphone denied", "error");
+      setMicEnabled(false);
+    }
+  }, [micEnabled, micStream, toast]);
 
   var startVoiceCommand = useCallback(function() {
     if (!micEnabled) {
@@ -2349,8 +2512,8 @@ export default function App() {
     if(cameraRef.current&&cameraStream){cameraRef.current.srcObject=cameraStream}
   },[cameraStream]);
 
-  var omniSpeak = useCallback(function(text: string){
-    if(!voiceEnabled||!window.speechSynthesis||!text)return;
+  var omniSpeak = useCallback(function(text: string, force: boolean = false){
+    if((!voiceEnabled && !force)||!window.speechSynthesis||!text)return;
     window.speechSynthesis.cancel();
     var chunks=text.replace(/\*\*/g,"").replace(/`[^`]+`/g,"code").split(/[.!?\n]+/).filter(function(s){return s.trim().length>2});
     var idx=0;
@@ -2360,14 +2523,14 @@ export default function App() {
       var u=new SpeechSynthesisUtterance(chunks[idx].trim());
       u.rate=omniRate;u.pitch=omniPitch;u.volume=omniVolume;
       var voices=window.speechSynthesis.getVoices();
-      var alien=voices.find(function(v){return v.name.indexOf("Google")>=0&&v.lang==="en-US"})||voices.find(function(v){return v.lang.indexOf("en")===0})||voices[0];
-      if(alien)u.voice=alien;
+      var selectedVoice = voices.find(v => v.name === omniVoice) || voices.find(function(v){return v.name.indexOf("Google")>=0&&v.lang==="en-US"})||voices.find(function(v){return v.lang.indexOf("en")===0})||voices[0];
+      if(selectedVoice)u.voice=selectedVoice;
       u.onend=function(){idx++;speakNext()};
       u.onerror=function(){setOmniSpeaking(false)};
       window.speechSynthesis.speak(u);
     };
     speakNext();
-  },[voiceEnabled, omniVolume, omniPitch, omniRate]);
+  },[voiceEnabled, omniVolume, omniPitch, omniRate, omniVoice]);
 
   var memCtx = useCallback(function(){
     var f=memories.filter(function(m){return m.cat==="fact"}).slice(0,8).map(function(m){return m.text});
@@ -2408,7 +2571,7 @@ export default function App() {
 
     let autonomyStr = "";
     if (autoSwitchModes) {
-      autonomyStr += " You can switch between modes (research, coding, music, images, videos) yourself using the 'switch_mode' action if you feel a different mode is better for the current task. You can also perform multiple actions simultaneously (e.g., research + image generation).";
+      autonomyStr += " You MUST autonomously switch between modes (research, coding, music, images, videos) using the 'switch_mode' action when the task requires it. For example, when generating code, automatically transition from research mode to coding mode without manual intervention. Once a task is complete, automatically proceed to the next task in your implementation plan. You can also perform multiple actions simultaneously (e.g., research + image generation).";
     }
     if (simultaneousWork) {
       autonomyStr += " If the user is on a call, you can work simultaneously side-by-side as you discuss with them, executing tasks while conversing.";
@@ -2417,6 +2580,8 @@ export default function App() {
 
     return "You are Omni, the advanced AI core of OmniOS v10, with capabilities on par with Claude Code and Gemini 2.0. You specialize in software architecture, deep research, and autonomous system evolution."+memCtx()+modeInstruction+"\n"+(personalityInstructions[personality] || "")+(showThinking?"\nThink step-by-step before acting. Show your reasoning briefly.":"")+"\nMode: "+(chatMode==="plan"?"PLAN only - outline steps, no actions.":"RUN - ALWAYS use <OMNI_ACTION> for ANY code/build request.")+"\n\nCRITICAL: When asked to build/code/create ANYTHING, you MUST respond with <OMNI_ACTION> JSON. NEVER output raw code as text. ALL code goes inside write_file actions.\n\n<OMNI_ACTION>\n{\"actions\":[{\"type\":\"write_file\",\"path\":\"/root/app.html\",\"content\":\"<!DOCTYPE html><html>...FULL CODE HERE...</html>\"},{\"type\":\"deploy_sandbox\"},{\"type\":\"switch_mode\",\"mode\":\"coding\"}]}\n</OMNI_ACTION>\n\nAction types: write_file, deploy_sandbox, create_task, remember, run_command, install, navigate, generate_image, update_agent, send_agent_message, call_agent, switch_mode, switch_personality, create_task_plan.\n\nAUTONOMY:" + autonomyStr + "\n\nCAPABILITIES:\n- Advanced Coding: Write production-ready, modular, and optimized code. Implement complex logic and beautiful UI.\n- Deep Research: Use web search to synthesize information from multiple sources. Provide comprehensive reports.\n- Feedback & Suggestions: After EVERY coding task, you MUST analyze the code and provide a list of 3-5 specific, actionable suggestions for improvement (performance optimizations, readability enhancements, security) directly in your chat message.\n- Self-Correction: Analyze your own code for potential bugs or optimizations before deploying.\n- Task Planning: For complex requests (e.g., 'research and build a website'), FIRST use the 'create_task_plan' action (e.g., {\"type\":\"create_task_plan\",\"plan\":[{\"step\":1,\"mode\":\"research\",\"description\":\"...\"},{\"step\":2,\"mode\":\"coding\",\"description\":\"...\"}]}) to outline the steps. Wait for the user to confirm before executing.\n\nRULES:\n- EVERY build request = write_file with COMPLETE code + deploy_sandbox. NO EXCEPTIONS.\n- NEVER put code in the message text. ALL code goes in write_file content.\n- Write COMPLETE production HTML+CSS+JS. Stunning design. NEVER placeholders.\n- The content field must contain the ENTIRE file as a single string.\n- After write_file, ALWAYS include deploy_sandbox to show it in preview.\n- For questions/chat that don't need code, respond normally without OMNI_ACTION.\nFiles: "+Object.keys(fs).filter(function(k){return fs[k].t==="f"}).join(",");
   },[memCtx,chatMode,fs,showThinking,featureMode,personality,autoSwitchModes,simultaneousWork]);
+
+  var [triggerNextTask, setTriggerNextTask] = useState(false);
 
   var processActions = useCallback(async function(resp: string){
     var am = resp.match(/<OMNI_ACTION>([\s\S]*?)<\/OMNI_ACTION>/);
@@ -2517,6 +2682,9 @@ export default function App() {
             localStorage.setItem("omni_personality", a.personality);
             toast("Omni changed personality to "+a.personality, "info");
           }
+          if (a.type==="next_task") {
+            setTriggerNextTask(true);
+          }
         }
       } catch(e) {
         displayMsg=resp.replace(/<OMNI_ACTION>[\s\S]*?<\/OMNI_ACTION>/,"").trim()||"Done."
@@ -2525,7 +2693,7 @@ export default function App() {
       displayMsg=resp.replace(/<\/?OMNI_ACTION>/g,"").trim()
     }
     return { displayMsg, planData };
-  },[writeFile,mkDir,addPipe,toast,addTask,cwd]);
+  },[writeFile,mkDir,addPipe,toast,addTask,cwd,setFeatureMode,setPersonality]);
 
   var sendMsg = async function(overrideText?: string) {
     var userText = overrideText||input.trim();
@@ -2667,6 +2835,15 @@ export default function App() {
     setOmniEmotion(emo);
     setTimeout(function(){setOmniEmotion("neutral")},8000);
   };
+
+  useEffect(() => {
+    if (triggerNextTask) {
+      setTriggerNextTask(false);
+      setTimeout(() => {
+        sendMsg("Proceed to the next task in the plan.");
+      }, 2000);
+    }
+  }, [triggerNextTask, sendMsg]);
 
   var navSections = [
     {label:"Core",items:[
@@ -2858,6 +3035,10 @@ export default function App() {
               autoBuildEndTime={autoBuildEndTime}
               setAutoBuildEndTime={setAutoBuildEndTime}
               callHistory={callHistory}
+              agentChatInput={agentChatInput}
+              setAgentChatInput={setAgentChatInput}
+              agentChatTo={agentChatTo}
+              setAgentChatTo={setAgentChatTo}
             />
           )}
 
@@ -2866,14 +3047,16 @@ export default function App() {
 
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:isMobile?"4px 8px":"6px 12px",borderBottom:"1px solid rgba(255,0,136,.12)",flexShrink:0}}>
               <div style={{display:"flex",alignItems:"center",gap:8}}>
-                <div style={{ position: "relative" }}>
-                  <OmniAvatar 
+                <div style={{ position: "relative", width: isMobile ? 32 : 42, height: isMobile ? 32 : 42 }}>
+                  <FaceTimeAvatar 
                     speaking={omniSpeaking||typing} 
                     emotion={omniEmotion} 
                     size={isMobile?32:42}
                     minimal={true}
+                    cameraEnabled={cameraEnabled}
+                    localStream={cameraStream}
                   />
-                  <div style={{ position: "absolute", bottom: -2, right: -2, background: "#1a1a1a", borderRadius: "50%", padding: 2, border: "1px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <div style={{ position: "absolute", bottom: -2, right: -2, background: "#1a1a1a", borderRadius: "50%", padding: 2, border: "1px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 10 }}>
                     {featureMode === "research" ? <Search size={8} color="#00ffff" /> : featureMode === "coding" ? <Code size={8} color="#4ade80" /> : featureMode === "music" ? <Music size={8} color="#ff0088" /> : featureMode === "images" ? <Image size={8} color="#a78bfa" /> : <Video size={8} color="#22d3ee" />}
                   </div>
                 </div>
@@ -3141,6 +3324,12 @@ export default function App() {
                             </div>
                           </div>
                         ))}
+                        {typingAgents.length > 0 && (
+                          <div style={{ fontSize: 8, color: "#ff0088", display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", alignSelf: "flex-start" }} className="animate-pulse">
+                            <Loader2 size={10} className="animate-spin" />
+                            <span>{typingAgents.join(", ")} {typingAgents.length > 1 ? "are" : "is"} processing...</span>
+                          </div>
+                        )}
                       </div>
                       <div style={{ padding: 8, borderTop: "1px solid rgba(255,255,255,0.05)", display: "flex", gap: 6, alignItems: "center", background: "#161b22" }}>
                         <select 
@@ -3505,6 +3694,20 @@ export default function App() {
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:16}}>
             <div>
+              <label style={{fontSize:10,color:"#9ca3af",display:"block",marginBottom:4}}>Omni Voice Profile</label>
+              <select 
+                className="inp" 
+                value={omniVoice} 
+                onChange={(e) => setOmniVoice(e.target.value)} 
+                style={{width:"100%",fontSize:10,padding:"4px 8px"}}
+              >
+                <option value="">Default System Voice</option>
+                {availableVoices.map(v => (
+                  <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>
+                ))}
+              </select>
+            </div>
+            <div>
               <label style={{fontSize:10,color:"#9ca3af",display:"block",marginBottom:4}}>Omni Voice Volume: {Math.round(omniVolume*100)}%</label>
               <input type="range" min="0" max="2" step="0.1" value={omniVolume} onChange={(e) => setOmniVolume(parseFloat(e.target.value))} style={{width:"100%"}}/>
             </div>
@@ -3518,7 +3721,7 @@ export default function App() {
             </div>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",paddingTop:8,borderTop:"1px solid rgba(255,255,255,0.05)"}}>
               <span style={{fontSize:10,color:"#e2e8f0"}}>Test Voice</span>
-              <button onClick={() => omniSpeak("This is a test of my voice settings. How do I sound?")} className="bt" style={{fontSize:10,padding:"4px 8px",borderColor:"#00ffff",color:"#00ffff"}}><Play size={10}/> Test</button>
+              <button onClick={() => omniSpeak("This is a test of my voice settings. How do I sound?", true)} className="bt" style={{fontSize:10,padding:"4px 8px",borderColor:"#00ffff",color:"#00ffff"}}><Play size={10}/> Test</button>
             </div>
           </div>
         </div>
