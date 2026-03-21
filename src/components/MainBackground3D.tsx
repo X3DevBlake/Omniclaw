@@ -7,7 +7,8 @@ import * as THREE from 'three';
 function ParticleSwarm() {
   const ref = useRef<THREE.Points>(null);
   const { mouse, viewport } = useThree();
-  const count = 5000;
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const count = isMobile ? 2000 : 5000;
   
   const [positions, colors, sizes] = useMemo(() => {
     const positions = new Float32Array(count * 3);

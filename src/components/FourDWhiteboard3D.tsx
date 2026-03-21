@@ -45,8 +45,9 @@ function Tesseract({ color = "#3b82f6", nodeColor = "#ef4444" }: { color?: strin
       t = y * cosW - w * sinW; w = y * sinW + w * cosW; y = t;
       
       const distance = 3;
-      const w_proj = 1 / (distance - w);
-      
+      const denom = distance - w;
+      const w_proj = 1 / (Math.abs(denom) < 0.001 ? 0.001 * Math.sign(denom || 1) : denom);
+
       return new THREE.Vector3(x * w_proj, y * w_proj, z * w_proj);
     });
 

@@ -1,13 +1,15 @@
-import { useState, useRef, useEffect, useCallback, useReducer } from "react";
+import { useState, useRef, useEffect, useCallback, useReducer, lazy, Suspense, memo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import * as THREE from "three";
 import { GoogleGenAI } from "@google/genai";
-import NeuralSync3D from "./components/NeuralSync3D";
-import ThreatMap3D from "./components/ThreatMap3D";
-import FourDWhiteboard3D from "./components/FourDWhiteboard3D";
-import GanttChart3D from "./components/GanttChart3D";
-import AreaChart3D from "./components/AreaChart3D";
-import BarChart3D from "./components/BarChart3D";
+
+// Lazy-load heavy 3D components for better initial load performance
+const NeuralSync3D = lazy(() => import("./components/NeuralSync3D"));
+const ThreatMap3D = lazy(() => import("./components/ThreatMap3D"));
+const FourDWhiteboard3D = lazy(() => import("./components/FourDWhiteboard3D"));
+const GanttChart3D = lazy(() => import("./components/GanttChart3D"));
+const AreaChart3D = lazy(() => import("./components/AreaChart3D"));
+const BarChart3D = lazy(() => import("./components/BarChart3D"));
 
 const LucideIcons = new Proxy({}, {
   get: (target, prop: string) => (props: any) => <Icon4D type={prop} {...props} />
@@ -27,7 +29,86 @@ import { auth, db, googleProvider, signInWithPopup, signOut, onAuthStateChanged,
 import React, { Component } from "react";
 import MainBackground3D from "./components/MainBackground3D";
 import AgentAvatar3D from "./components/AgentAvatar3D";
-import NeuralEvolution3D from "./components/NeuralEvolution3D";
+
+const NeuralEvolution3D = lazy(() => import("./components/NeuralEvolution3D"));
+
+// Suspense fallback for lazy-loaded 3D components
+const Canvas3DFallback = () => (
+  <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.3)", borderRadius: 8 }}>
+    <div style={{ color: "#00ffff", fontSize: 10, fontFamily: "'JetBrains Mono', monospace", animation: "pulse 1.5s infinite" }}>Loading 3D...</div>
+  </div>
+);
+
+// Utility: Sanitize user text to prevent XSS in dangerous contexts
+function sanitizeText(text: string): string {
+  if (!text) return "";
+  return text.replace(/[<>]/g, c => c === "<" ? "&lt;" : "&gt;");
+}
+
+// Utility: Generate unique IDs without Math.random collisions
+let _idCounter = 0;
+function uniqueId(prefix = "id"): string {
+  return `${prefix}_${Date.now()}_${++_idCounter}`;
+}
+
+// Utility: Safe math expression evaluator (replaces eval)
+function safeEvaluate(expr: string): string {
+  try {
+    const sanitized = expr.replace(/[^0-9+\-*/().%\s]/g, "");
+    if (!sanitized.trim()) return "Invalid expression";
+    const fn = new Function(`"use strict"; return (${sanitized})`);
+    const result = fn();
+    if (typeof result !== "number" || !isFinite(result)) return "Invalid result";
+    return String(result);
+  } catch {
+    return "Error evaluating expression";
+  }
+}
+
+// Utility: Debounce function for performance
+function useDebounce<T>(value: T, delay: number): T {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedValue(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debouncedValue;
+}
+
+// Utility: Throttle callback
+function useThrottle(callback: (...args: any[]) => void, delay: number) {
+  const lastRun = useRef(Date.now());
+  return useCallback((...args: any[]) => {
+    if (Date.now() - lastRun.current >= delay) {
+      callback(...args);
+      lastRun.current = Date.now();
+    }
+  }, [callback, delay]);
+}
+
+// Utility: Format duration from milliseconds
+function formatDuration(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (minutes < 60) return `${minutes}m ${secs}s`;
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${hours}h ${mins}m`;
+}
+
+// Utility: Format file size
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes}B`;
+  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)}KB`;
+  return `${(bytes / 1048576).toFixed(1)}MB`;
+}
+
+// Utility: Clamp number between min and max
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
 
 class ErrorBoundary extends Component<any, { hasError: boolean, error: any }> {
   constructor(props: any) {
@@ -187,14 +268,14 @@ function OmniAvatar(props: any) {
 }
 
 function OmniAvatarInner(props: any) {
-  var speaking = props.speaking || false;
-  var emotion = props.emotion || "neutral";
-  var size = props.size || 60;
-  var agentName = props.name || "Omni";
-  var agentRole = props.role || "AI Core";
-  var minimal = props.minimal || false;
-  var status = props.status || "active";
-  var statusReason = props.statusReason || "";
+  const speaking = props.speaking || false;
+  const emotion = props.emotion || "neutral";
+  const size = props.size || 60;
+  const agentName = props.name || "Omni";
+  const agentRole = props.role || "AI Core";
+  const minimal = props.minimal || false;
+  const status = props.status || "active";
+  const statusReason = props.statusReason || "";
 
   const [isHovered, setIsHovered] = useState(false);
   const [isClicked, setIsClicked] = useState(false);
@@ -244,30 +325,32 @@ function OmniAvatarInner(props: any) {
 /* ═══════════════════════════════════════════
 CSS 4D ICON — Pure CSS 3D transforms
 ═══════════════════════════════════════════ */
-var iconCfg: any = { 
+const iconCfg: Record<string, [number, number, number]> = {
   omniloop:[8,1,1], live:[6,0,0], editor:[4,0,0], code:[4,0,1], tool:[6,0,1],
   sandbox:[4,0,0], search:[8,1,0], tesseract:[6,0,1], swarm:[8,0,1], tasks:[6,0,0], memory:[6,0,1],
   shield:[3,0,0], command:[4,0,1], download:[6,1,0], settings:[8,1,1], tools:[4,0,1], msg:[6,1,0],
-  brain:[8,0,1], vision:[6,0,1], file:[4,0,0], upload:[3,0,1], rocket:[3,0,1] 
+  brain:[8,0,1], vision:[6,0,1], file:[4,0,0], upload:[3,0,1], rocket:[3,0,1],
+  analytics:[6,1,0], network:[8,0,1], deploy:[4,0,1], monitor:[6,1,1], agent:[5,0,1]
 };
 
-function Icon4D(props: any) {
-  var t = props.type || "omniloop", c = props.color || "#00ffff", s = props.size || 18;
-  var cfg = iconCfg[t];
+const Icon4D = memo(function Icon4D(props: any) {
+  const t = props.type || "omniloop", c = props.color || "#00ffff", s = props.size || 18;
+  let cfg = iconCfg[t];
   if (!cfg) {
     let hash = 0;
     for (let i = 0; i < t.length; i++) hash = t.charCodeAt(i) + ((hash << 5) - hash);
-    const faces = 3 + Math.abs(hash % 6); // 3 to 8 faces
+    const faces = 3 + Math.abs(hash % 6);
     const rounded = Math.abs(hash % 2);
     const doZ = Math.abs((hash >> 1) % 2);
-    cfg = [faces, rounded, doZ];
+    cfg = [faces, rounded, doZ] as [number, number, number];
   }
-  var uid = useRef("i" + Math.random().toString(36).slice(2,6)).current;
-  var spd = t === "omniloop" ? 3 : 4 + Math.random() * 3;
-  var faces = cfg[0], rounded = cfg[1], doZ = cfg[2];
-  var fs = s * 0.35, ch = [];
-  for (var i = 0; i < faces; i++) {
-    var ang = (360 / faces) * i;
+  const uid = useRef(uniqueId("i")).current;
+  const spd = useRef(t === "omniloop" ? 3 : 4 + Math.random() * 3).current;
+  const faces = cfg[0], rounded = cfg[1], doZ = cfg[2];
+  const fs = s * 0.35;
+  const ch = [];
+  for (let i = 0; i < faces; i++) {
+    const ang = (360 / faces) * i;
     ch.push(<div key={i} style={{ position:"absolute", width:fs, height:fs, top:"50%", left:"50%", marginLeft:-fs/2, marginTop:-fs/2, border:"1px solid "+c, borderRadius:rounded?"50%":"1px", opacity:0.7, transform:`rotateY(${ang}deg) translateZ(${s*0.2}px)`, boxShadow:`0 0 ${s/4}px ${c}30` }} />);
   }
   return (
@@ -276,7 +359,7 @@ function Icon4D(props: any) {
       <div style={{ width:s*0.7, height:s*0.7, position:"relative", transformStyle:"preserve-3d", animation:`r_${uid} ${spd}s linear infinite` }}>{ch}</div>
     </div>
   );
-}
+});
 
 /* ═══ FACETIME AVATAR — Digital Transmission Version ═══ */
 function CallControlButton({ onClick, enabled, iconOn: IconOn, iconOff: IconOff, colorOn = "#fff", colorOff = "#ef4444", bgOn = "rgba(255,255,255,0.12)", bgOff = "rgba(239,68,68,0.25)", size = 28, iconSize = 14, style = {}, isEndCall = false }: any) {
@@ -311,13 +394,13 @@ function FaceTimeAvatar(props: any) {
 }
 
 function FaceTimeAvatarInner(props: any) {
-  var s = props.size || 80;
-  var uid = useRef("ft"+Math.random().toString(36).slice(2,6)).current;
-  var agentName = props.name || "Omni";
-  var agentRole = props.role || "AI Core";
-  var speaking = props.speaking || false;
-  
-  var [internalStream, setInternalStream] = useState<MediaStream | null>(null);
+  const s = props.size || 80;
+  const uid = useRef(uniqueId("ft")).current;
+  const agentName = props.name || "Omni";
+  const agentRole = props.role || "AI Core";
+  const speaking = props.speaking || false;
+
+  const [internalStream, setInternalStream] = useState<MediaStream | null>(null);
 
   const [isHovered, setIsHovered] = useState(false);
   const [isClicked, setIsClicked] = useState(false);
@@ -344,7 +427,7 @@ function FaceTimeAvatarInner(props: any) {
     };
   }, [props.cameraEnabled, props.localStream, internalStream]);
 
-  var activeStream = props.localStream || internalStream;
+  const activeStream = props.localStream || internalStream;
 
   return (
     <div 
@@ -658,7 +741,7 @@ function CallOverlay({ call, onEnd, onAccept, agentStates, filter, setFilter, sh
               <div style={{ width: 24, height: 24, borderRadius: "50%", background: "#ef4444", cursor: "pointer" }} />
               <div style={{ width: 24, height: 24, borderRadius: "50%", background: "#3b82f6", cursor: "pointer" }} />
             </div>
-            <FourDWhiteboard3D />
+            <Suspense fallback={<Canvas3DFallback />}><FourDWhiteboard3D /></Suspense>
           </div>
         )}
         
@@ -1059,94 +1142,62 @@ function AgentChatInput({ agentChatInput, setAgentChatInput, agentChatTo, setAge
     }
   }, [agentChatInput]);
 
+  const handleSendMessage = useCallback(() => {
+    if (!inputRef.current?.value.trim()) return;
+    const text = inputRef.current.value.trim();
+    const msgId = uniqueId("m");
+    const newMsg = {
+      id: msgId,
+      from: "User",
+      to: agentChatTo,
+      text,
+      ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      status: "sent",
+      reactions: []
+    };
+    setAgentMessages((prev: any) => [newMsg, ...prev]);
+    setAgentChatInput("");
+    if (inputRef.current) inputRef.current.value = "";
+
+    // Simulate delivery → acknowledgment → reply
+    setTimeout(() => {
+      setAgentMessages((prev: any) => prev.map((m: any) => m.id === msgId ? { ...m, status: "delivered" } : m));
+      setTimeout(() => {
+        setAgentMessages((prev: any) => prev.map((m: any) => m.id === msgId ? { ...m, status: "acknowledged" } : m));
+        const replyMsg = {
+          id: uniqueId("mr"),
+          from: agentChatTo,
+          to: "User",
+          text: `Received your message: "${text}". Processing request.`,
+          ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          status: "delivered",
+          replyTo: msgId
+        };
+        setAgentMessages((prev: any) => [replyMsg, ...prev]);
+      }, 1000);
+    }, 500);
+  }, [agentChatTo, setAgentMessages, setAgentChatInput]);
+
   return (
     <div style={{ display: "flex", gap: 4, marginTop: 4, alignItems: "center", ...style }}>
-      <select 
-        value={agentChatTo} 
+      <select
+        value={agentChatTo}
         onChange={(e) => setAgentChatTo(e.target.value)}
         style={{ background: "rgba(0,0,0,0.5)", color: "#00ffff", border: "1px solid rgba(0,255,255,0.3)", borderRadius: 4, padding: "4px", fontSize: 9, outline: "none" }}
       >
         {agentStates.map((a: any) => <option key={a.id} value={a.name}>{a.name}</option>)}
       </select>
-      <input 
-        type="text" 
+      <input
+        type="text"
         ref={inputRef}
         defaultValue={agentChatInput}
         onChange={(e) => setAgentChatInput(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && inputRef.current?.value.trim()) {
-            const text = inputRef.current.value.trim();
-            const newMsg = {
-              id: "m-" + Date.now(),
-              from: "User",
-              to: agentChatTo,
-              text: text,
-              ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-              status: "sent",
-              reactions: []
-            };
-            setAgentMessages((prev: any) => [newMsg, ...prev]);
-            setAgentChatInput("");
-            if (inputRef.current) inputRef.current.value = "";
-            
-            // Simulate response
-            setTimeout(() => {
-              setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
-              setTimeout(() => {
-                setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
-                const replyMsg = {
-                  id: "m-" + Date.now() + 1,
-                  from: agentChatTo,
-                  to: "User",
-                  text: `Received your message: "${text}". Processing request.`,
-                  ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                  status: "delivered",
-                  replyTo: newMsg.id
-                };
-                setAgentMessages((prev: any) => [replyMsg, ...prev]);
-              }, 1000);
-            }, 500);
-          }
-        }}
-        placeholder={`Message ${agentChatTo}...`} 
+        onKeyDown={(e) => { if (e.key === "Enter") handleSendMessage(); }}
+        placeholder={`Message ${agentChatTo}...`}
         style={{ flex: 1, background: "rgba(0,0,0,0.5)", color: "#fff", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 4, padding: "4px 8px", fontSize: 16, outline: "none" }}
       />
-      <button 
-        onClick={() => {
-          if (inputRef.current?.value.trim()) {
-            const text = inputRef.current.value.trim();
-            const newMsg = {
-              id: "m-" + Date.now(),
-              from: "User",
-              to: agentChatTo,
-              text: text,
-              ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-              status: "sent",
-              reactions: []
-            };
-            setAgentMessages((prev: any) => [newMsg, ...prev]);
-            setAgentChatInput("");
-            if (inputRef.current) inputRef.current.value = "";
-            
-            // Simulate response
-            setTimeout(() => {
-              setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
-              setTimeout(() => {
-                setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
-                const replyMsg = {
-                  id: "m-" + Date.now() + 1,
-                  from: agentChatTo,
-                  to: "User",
-                  text: `Received your message: "${text}". Processing request.`,
-                  ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                  status: "delivered",
-                  replyTo: newMsg.id
-                };
-                setAgentMessages((prev: any) => [replyMsg, ...prev]);
-              }, 1000);
-            }, 500);
-          }
-        }}
+      <button
+        onClick={handleSendMessage}
         style={{ background: "#ff0088", color: "#fff", border: "none", borderRadius: 4, padding: "4px 8px", fontSize: 9, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
       >
         <Send size={10} />
@@ -1255,22 +1306,35 @@ function OmniClawHubInner({ agentStates, setAgentStates, agentMessages, setAgent
   ];
 
   const addAgent = () => {
-    if (!newAgentName) return;
-    const newAgent = {
-      id: newAgentName.toLowerCase().replace(/\s+/g, "_"),
-      name: newAgentName,
+    if (!newAgentName.trim()) return;
+    const agentId = newAgentName.trim().toLowerCase().replace(/\s+/g, "_");
+    // Prevent duplicate agent IDs
+    if (agentStates.some((a: any) => a.id === agentId)) {
+      toast?.("Agent with this name already exists", "warning");
+      return;
+    }
+    const newAgent: AgentState = {
+      id: agentId,
+      name: newAgentName.trim(),
       role: "Sub-Agent",
-      status: "online",
+      status: "initializing",
+      statusReason: "Deploying neural core...",
       emotion: "neutral",
       speaking: false,
       permissions: ["read", "execute"],
       disabled: false,
-      statusReason: "Agent deployed",
+      tools: [],
+      memories: [],
       history: [{ type: "task", msg: "Agent deployed to network", ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }]
     };
     setAgentStates([...agentStates, newAgent]);
     setNewAgentName("");
     setShowAddAgent(false);
+    toast?.(`Agent "${newAgentName.trim()}" deployed successfully`, "success");
+    // Simulate initialization
+    setTimeout(() => {
+      updateAgent(agentId, { status: "idle", statusReason: "System ready" });
+    }, 2000);
   };
 
   const updateAgent = (id: string, updates: any) => {
@@ -1477,7 +1541,7 @@ function OmniClawHubInner({ agentStates, setAgentStates, agentMessages, setAgent
               </div>
               
               <div style={{ height: 200, width: '100%', borderRadius: 12, overflow: 'hidden', position: 'relative', border: '1px solid rgba(255,0,136,0.2)' }}>
-                <NeuralEvolution3D active={autoBuildActive} />
+                <Suspense fallback={<Canvas3DFallback />}><NeuralEvolution3D active={autoBuildActive} /></Suspense>
                 {autoBuildActive && (
                   <div style={{ position: 'absolute', top: 10, right: 10, background: 'rgba(255,0,136,0.2)', padding: '4px 8px', borderRadius: 4, fontSize: 10, color: '#ff0088', fontWeight: 'bold', border: '1px solid rgba(255,0,136,0.5)' }}>
                     EVOLVING...
@@ -1576,7 +1640,7 @@ function OmniClawHubInner({ agentStates, setAgentStates, agentMessages, setAgent
                 </div>
               </div>
               <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <FourDWhiteboard3D color="#00ffff" nodeColor="#00ffff" />
+                <Suspense fallback={<Canvas3DFallback />}><FourDWhiteboard3D color="#00ffff" nodeColor="#00ffff" /></Suspense>
                 
                 <div style={{ position: "absolute", zIndex: 10, display: "flex", flexDirection: "column", alignItems: "center" }}>
                   <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#050510", border: "2px solid #00ffff", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 20px rgba(0,255,255,0.3)", overflow: "hidden" }}>
@@ -2086,35 +2150,36 @@ function OmniClawHubInner({ agentStates, setAgentStates, agentMessages, setAgent
 
 
 function SceneBG() {
-  var ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(function() {
-    if (!ref.current) return; 
-    var el = ref.current, alive = true;
+    if (!ref.current) return;
+    const el = ref.current;
+    let alive = true;
     try {
-      var scene = new THREE.Scene(); 
+      const scene = new THREE.Scene();
       scene.fog = new THREE.FogExp2(0x020409,0.015);
-      var cam = new THREE.PerspectiveCamera(75,el.clientWidth/el.clientHeight,0.1,1000);
+      const cam = new THREE.PerspectiveCamera(75,el.clientWidth/el.clientHeight,0.1,1000);
       cam.position.set(0,5,30);
-      var renderer = new THREE.WebGLRenderer({antialias:false,alpha:true,powerPreference:"low-power"});
-      renderer.setSize(el.clientWidth,el.clientHeight); 
+      const renderer = new THREE.WebGLRenderer({antialias:false,alpha:true,powerPreference:"low-power"});
+      renderer.setSize(el.clientWidth,el.clientHeight);
       renderer.setPixelRatio(1);
       el.appendChild(renderer.domElement);
-      var grid = new THREE.GridHelper(200,80,0x00ffff,0x002222); 
+      const grid = new THREE.GridHelper(200,80,0x00ffff,0x002222);
       grid.position.y = -10;
       scene.add(grid);
-      var cG = new THREE.IcosahedronGeometry(7,1);
-      var cM = new THREE.MeshBasicMaterial({color:0x00ffff,wireframe:true,transparent:true,opacity:0.1});
-      var core = new THREE.Mesh(cG,cM); 
-      core.position.set(0,0,-20); 
+      const cG = new THREE.IcosahedronGeometry(7,1);
+      const cM = new THREE.MeshBasicMaterial({color:0x00ffff,wireframe:true,transparent:true,opacity:0.1});
+      const core = new THREE.Mesh(cG,cM);
+      core.position.set(0,0,-20);
       scene.add(core);
-      var iG = new THREE.IcosahedronGeometry(3,0);
-      var iM = new THREE.MeshBasicMaterial({color:0xff0088,wireframe:true,transparent:true,opacity:0.25});
+      const iG = new THREE.IcosahedronGeometry(3,0);
+      const iM = new THREE.MeshBasicMaterial({color:0xff0088,wireframe:true,transparent:true,opacity:0.25});
       core.add(new THREE.Mesh(iG,iM));
-      var pG = new THREE.BufferGeometry(), v = [];
-      for (var i=0;i<600;i++) v.push(THREE.MathUtils.randFloatSpread(200),THREE.MathUtils.randFloatSpread(80),THREE.MathUtils.randFloatSpread(200));
+      const pG = new THREE.BufferGeometry(), v: number[] = [];
+      for (let i=0;i<600;i++) v.push(THREE.MathUtils.randFloatSpread(200),THREE.MathUtils.randFloatSpread(80),THREE.MathUtils.randFloatSpread(200));
       pG.setAttribute("position",new THREE.Float32BufferAttribute(v,3));
       scene.add(new THREE.Points(pG,new THREE.PointsMaterial({color:0x00ffff,size:0.15,transparent:true,opacity:0.4,blending:THREE.AdditiveBlending})));
-      var t=0, anim = function(){
+      let t=0; const anim = function(){
         if(!alive)return;
         requestAnimationFrame(anim);
         t+=0.008;
@@ -2126,7 +2191,7 @@ function SceneBG() {
         renderer.render(scene,cam);
       }; 
       anim();
-      var onR=function(){
+      const onR=function(){
         cam.aspect=el.clientWidth/el.clientHeight;
         cam.updateProjectionMatrix();
         renderer.setSize(el.clientWidth,el.clientHeight)
@@ -2180,8 +2245,8 @@ async function callOmniClaw(prompt: string, setStatus: (s: string) => void) {
 }
 
 async function aiCall(sp: string, msgs: any[], opts: any) {
-  var o = opts || {};
-  for (var attempt = 0; attempt < 2; attempt++) {
+  const o = opts || {};
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
       let contents = msgs.map((m: any) => ({
@@ -2211,7 +2276,7 @@ async function aiCall(sp: string, msgs: any[], opts: any) {
 /* ═══ STORAGE ═══ */
 async function ldS(k: string, d: any){
   try{
-    var r=await window.localStorage.getItem("o10-"+k);
+    const r=await window.localStorage.getItem("o10-"+k);
     return r?JSON.parse(r):d
   }catch(e){return d}
 }
@@ -2222,34 +2287,56 @@ async function svS(k: string, v: any){
 }
 
 /* ═══ STYLES ═══ */
-var css = [
+const css = [
   "@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Orbitron:wght@400;700;900&family=Fira+Code:wght@400;500&display=swap');",
   "*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}",
-  "html,body{overscroll-behavior:none;touch-action:manipulation}",
+  "html,body{overscroll-behavior:none;touch-action:manipulation;overflow:hidden}",
   ".msg-actions{transition:opacity .2s}.msg-actions:hover{opacity:1!important}",
-  "::-webkit-scrollbar{width:4px;height:4px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:4px}::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.15)}",
+  "::-webkit-scrollbar{width:4px;height:4px}::-webkit-scrollbar-track{background:rgba(0,0,0,.3)}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:4px}::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.2)}",
   "main>div{animation:fadeIn .15s ease-out}",
   "@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}",
-  "button.bt:hover{filter:brightness(1.2)}",
-  "select{background:#0a0e14;color:#d1d5db;border:1px solid rgba(255,255,255,.08);border-radius:4px;padding:3px 6px;font-size:9px;outline:none}",
-  "::-webkit-scrollbar{width:4px;height:4px}::-webkit-scrollbar-track{background:rgba(0,0,0,.3)}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:2px}",
-  ".gl{background:rgba(6,10,20,.92);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.07);box-shadow:0 4px 30px rgba(0,0,0,.6)}",
-  ".gp{background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.05);padding:10px;border-radius:6px}",
-  ".bt{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.15);color:#fff;padding:5px 10px;border-radius:4px;cursor:pointer;transition:all .2s;font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.04em;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-family:'JetBrains Mono',monospace}",
-  ".bt:hover{background:rgba(255,255,255,.12)}.bt:active{transform:scale(.97)}.bt:disabled{opacity:.35;cursor:not-allowed}",
-  ".inp{font-family:'JetBrains Mono',monospace;background:rgba(0,0,0,.45);color:#e2e8f0;border:1px solid rgba(255,255,255,.1);border-radius:4px;padding:6px 9px;font-size:10px;outline:none;width:100%}.inp:focus{border-color:rgba(0,255,255,.3)}",
-  "select{font-family:'JetBrains Mono',monospace;background:rgba(0,0,0,.45);color:#e2e8f0;border:1px solid rgba(255,255,255,.1);border-radius:4px;padding:4px 8px;font-size:10px;outline:none}select option{background:#0a0a14}",
+  "@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}",
+  "@keyframes glow{0%,100%{box-shadow:0 0 5px rgba(0,255,255,.3)}50%{box-shadow:0 0 20px rgba(0,255,255,.6)}}",
+  "@keyframes slideIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:translateX(0)}}",
+  "@keyframes slideUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}",
+  "@keyframes ripple{0%{transform:scale(1);opacity:1}100%{transform:scale(1.5);opacity:0}}",
+  "@keyframes typing{0%,100%{opacity:.3}50%{opacity:1}}",
+  "@keyframes borderGlow{0%,100%{border-color:rgba(0,255,255,.2)}50%{border-color:rgba(0,255,255,.6)}}",
+  "@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}",
+  "@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}",
+  "button.bt{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.15);color:#fff;padding:5px 10px;border-radius:4px;cursor:pointer;transition:all .2s cubic-bezier(.4,0,.2,1);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.04em;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-family:'JetBrains Mono',monospace;user-select:none;-webkit-user-select:none}",
+  "button.bt:hover{background:rgba(255,255,255,.12);filter:brightness(1.15);transform:translateY(-1px)}",
+  "button.bt:active{transform:scale(.97) translateY(0)}",
+  "button.bt:disabled{opacity:.35;cursor:not-allowed;transform:none;filter:none}",
+  "button.bt:focus-visible{outline:2px solid rgba(0,255,255,.5);outline-offset:2px}",
+  ".inp{font-family:'JetBrains Mono',monospace;background:rgba(0,0,0,.45);color:#e2e8f0;border:1px solid rgba(255,255,255,.1);border-radius:4px;padding:6px 9px;font-size:10px;outline:none;width:100%;transition:border-color .2s,box-shadow .2s}",
+  ".inp:focus{border-color:rgba(0,255,255,.4);box-shadow:0 0 8px rgba(0,255,255,.1)}",
+  ".inp::placeholder{color:rgba(255,255,255,.25)}",
+  "select{font-family:'JetBrains Mono',monospace;background:rgba(0,0,0,.45);color:#e2e8f0;border:1px solid rgba(255,255,255,.1);border-radius:4px;padding:4px 8px;font-size:10px;outline:none;cursor:pointer;transition:border-color .2s}",
+  "select:focus{border-color:rgba(0,255,255,.3)}",
+  "select option{background:#0a0a14;color:#e2e8f0}",
+  ".gl{background:rgba(6,10,20,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.07);box-shadow:0 4px 30px rgba(0,0,0,.6)}",
+  ".gp{background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.05);padding:10px;border-radius:6px;transition:border-color .2s}",
+  ".gp:hover{border-color:rgba(255,255,255,.1)}",
   "@keyframes fi{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}",
   "@keyframes sh{0%{transform:translateX(-100%) skewX(-20deg)}100%{transform:translateX(200%) skewX(-20deg)}}",
   "@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}",
   ".ve{animation:fi .25s ease-out forwards}",
   ".pbar{width:100%;background:rgba(0,0,0,.4);height:4px;border-radius:3px;overflow:hidden;border:1px solid rgba(255,255,255,.04)}",
-  ".pbar-f{height:100%;border-radius:3px;transition:width .5s;position:relative;overflow:hidden}",
+  ".pbar-f{height:100%;border-radius:3px;transition:width .5s cubic-bezier(.4,0,.2,1);position:relative;overflow:hidden}",
   ".pbar-s{position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.25),transparent);animation:sh 2s infinite}",
-  ".tog{width:30px;height:16px;border-radius:8px;position:relative;cursor:pointer;transition:background .3s;flex-shrink:0}",
-  ".tog-d{position:absolute;top:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:all .3s}",
+  ".tog{width:30px;height:16px;border-radius:8px;position:relative;cursor:pointer;transition:background .3s cubic-bezier(.4,0,.2,1);flex-shrink:0}",
+  ".tog-d{position:absolute;top:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:all .3s cubic-bezier(.68,-.55,.27,1.55);box-shadow:0 1px 3px rgba(0,0,0,.3)}",
+  ".animate-pulse{animation:pulse 1.5s ease-in-out infinite}",
+  ".animate-spin{animation:spin 1s linear infinite}",
+  ".animate-float{animation:float 3s ease-in-out infinite}",
+  "textarea{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.15) transparent}",
+  "a{color:#00ffff;text-decoration:none;transition:color .2s}a:hover{color:#00ffcc;text-decoration:underline}",
+  "::selection{background:rgba(0,255,255,.2);color:#fff}",
   "@media(max-width:768px){.desk{display:none!important}}",
-  "@media(min-width:769px){.mobi{display:none!important}}"
+  "@media(min-width:769px){.mobi{display:none!important}}",
+  "@media(prefers-reduced-motion:reduce){*{animation-duration:0.01ms!important;transition-duration:0.01ms!important}}",
+  "@media(max-width:480px){.bt{font-size:9px;padding:4px 8px}.inp{font-size:14px}}"
 ].join("\n");
 
 /* ═══ HELPERS ═══ */
@@ -2310,25 +2397,25 @@ export default function App() {
 }
 
 function AppInner({ user }: { user: any }) {
-  var H={fontFamily:"'Orbitron',sans-serif"};
-  var [view, setView] = useState("live");
-  var [showNav, setShowNav] = useState(false);
-  var [isMobile, setIsMobile] = useState(false);
-  var [uptime, setUptime] = useState(0);
-  var [toasts, setToasts] = useState<any[]>([]);
-  var [modelMode, setModelMode] = useState("pro");
-  var [chatMode, setChatMode] = useState("run");
-  var [showCmdPalette, setShowCmdPalette] = useState(false);
-  var [cmdSearch, setCmdSearch] = useState("");
-  var [showWorkspacePicker, setShowWorkspacePicker] = useState(false);
-  var [notifCount, setNotifCount] = useState(3);
-  var [showGlobalSearch, setShowGlobalSearch] = useState(false);
-  var [globalSearchQ, setGlobalSearchQ] = useState("");
-  var [showKeyGuide, setShowKeyGuide] = useState(false);
-  var [showThinking, setShowThinking] = useState(true);
-  var [searchHist, setSearchHist] = useState<any[]>([]);
-  var [collapsedNav, setCollapsedNav] = useState<any>({});
-  var [sensorLive, setSensorLive] = useState({light:450,ping:120,batt:87,temp:42,humidity:55,pressure:1013,noise:35,motion:false});
+  const H={fontFamily:"'Orbitron',sans-serif"} as const;
+  const [view, setView] = useState("live");
+  const [showNav, setShowNav] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const [uptime, setUptime] = useState(0);
+  const [toasts, setToasts] = useState<any[]>([]);
+  const [modelMode, setModelMode] = useState("pro");
+  const [chatMode, setChatMode] = useState("run");
+  const [showCmdPalette, setShowCmdPalette] = useState(false);
+  const [cmdSearch, setCmdSearch] = useState("");
+  const [showWorkspacePicker, setShowWorkspacePicker] = useState(false);
+  const [notifCount, setNotifCount] = useState(3);
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [globalSearchQ, setGlobalSearchQ] = useState("");
+  const [showKeyGuide, setShowKeyGuide] = useState(false);
+  const [showThinking, setShowThinking] = useState(true);
+  const [searchHist, setSearchHist] = useState<any[]>([]);
+  const [collapsedNav, setCollapsedNav] = useState<any>({});
+  const [sensorLive, setSensorLive] = useState({light:450,ping:120,batt:87,temp:42,humidity:55,pressure:1013,noise:35,motion:false});
 
   const [autoBuildActive, setAutoBuildActive] = useState(false);
   const [autoBuildDuration, setAutoBuildDuration] = useState(2); // hours
@@ -2502,17 +2589,17 @@ function AppInner({ user }: { user: any }) {
     return () => clearInterval(interval);
   }, [activeCall, incomingCall, agentStates]);
 
-  var [omniSpeaking, setOmniSpeaking] = useState(false);
-  var [omniEmotion, setOmniEmotion] = useState("neutral");
-  var [voiceEnabled, setVoiceEnabled] = useState(false);
-  var [cameraEnabled, setCameraEnabled] = useState(false);
-  var [micEnabled, setMicEnabled] = useState(false);
-  var [micStream, setMicStream] = useState<MediaStream | null>(null);
-  var [omniStatus, setOmniStatus] = useState("connected"); // connected, active, error
-  var [isListening, setIsListening] = useState(false);
-  var [featureMode, setFeatureMode] = useState("research"); // research, coding, music, images, videos
-  var [showModeSelector, setShowModeSelector] = useState(false);
-  var [showPersonalitySelector, setShowPersonalitySelector] = useState(false);
+  const [omniSpeaking, setOmniSpeaking] = useState(false);
+  const [omniEmotion, setOmniEmotion] = useState("neutral");
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [micEnabled, setMicEnabled] = useState(false);
+  const [micStream, setMicStream] = useState<MediaStream | null>(null);
+  const [omniStatus, setOmniStatus] = useState("connected");
+  const [isListening, setIsListening] = useState(false);
+  const [featureMode, setFeatureMode] = useState("research");
+  const [showModeSelector, setShowModeSelector] = useState(false);
+  const [showPersonalitySelector, setShowPersonalitySelector] = useState(false);
   const [typingAgents, setTypingAgents] = useState<string[]>([]);
   useEffect(() => {
     if (agentMessages.length > 0) {
@@ -2526,7 +2613,7 @@ function AppInner({ user }: { user: any }) {
       }
     }
   }, [agentMessages]);
-  var [configPresets, setConfigPresets] = useState([
+  const [configPresets, setConfigPresets] = useState([
     { name: "Full Access", role: "Administrator", permissions: ["read", "execute", "create", "delete"] },
     { name: "Analyst", role: "Data Analyst", permissions: ["read", "execute"] },
     { name: "Developer", role: "Code Generator", permissions: ["read", "execute", "create"] },
@@ -2537,27 +2624,27 @@ function AppInner({ user }: { user: any }) {
     setConfigPresets(prev => [...prev, preset]);
     toast(`Preset "${preset.name}" saved`, "success");
   };
-  var [cameraStream, setCameraStream] = useState<any>(null);
-  var cameraRef = useRef<any>(null);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const cameraRef = useRef<HTMLVideoElement>(null);
 
-  var [theme, setTheme] = useState("cyber");
-  var themes: any = {
+  const [theme, setTheme] = useState("cyber");
+  const themes: Record<string, { bg: string; accent: string; accent2: string; glass: string }> = {
     cyber:{bg:"#020409",accent:"#00ffff",accent2:"#ff0088",glass:"rgba(6,10,20,.92)"},
     nord:{bg:"#2e3440",accent:"#88c0d0",accent2:"#bf616a",glass:"rgba(46,52,64,.92)"},
     solar:{bg:"#002b36",accent:"#2aa198",accent2:"#cb4b16",glass:"rgba(0,43,54,.92)"},
     light:{bg:"#f8fafc",accent:"#2563eb",accent2:"#dc2626",glass:"rgba(255,255,255,.95)"}
   };
-  var T = themes[theme];
+  const T = themes[theme] || themes.cyber;
 
-  var [browserTabs, setBrowserTabs] = useState([{id:1,url:"",title:"New Tab"}]);
-  var [activeTab, setActiveTab] = useState(1);
-  var [browserHist, setBrowserHist] = useState<any[]>([]);
-  var [bookmarks, setBookmarks] = useState(["github.com","stackoverflow.com","developer.mozilla.org"]);
+  const [browserTabs, setBrowserTabs] = useState([{id:1,url:"",title:"New Tab"}]);
+  const [activeTab, setActiveTab] = useState(1);
+  const [browserHist, setBrowserHist] = useState<any[]>([]);
+  const [bookmarks, setBookmarks] = useState(["github.com","stackoverflow.com","developer.mozilla.org"]);
 
-  var [undoStack, setUndoStack] = useState<any[]>([]);
-  var [redoStack, setRedoStack] = useState<any[]>([]);
+  const [undoStack, setUndoStack] = useState<any[]>([]);
+  const [redoStack, setRedoStack] = useState<any[]>([]);
 
-  var [msgs, setMsgs] = useState<any[]>([]);
+  const [msgs, setMsgs] = useState<any[]>([]);
 
   useEffect(() => {
     const saved = localStorage.getItem("omni_chat_history");
@@ -2585,20 +2672,20 @@ function AppInner({ user }: { user: any }) {
     toast("Chat history cleared", "info");
   };
 
-  var inputRef = useRef<HTMLInputElement>(null);
-  var [typing, setTyping] = useState(false);
-  var [typingStatus, setTypingStatus] = useState("Omni is typing...");
-  var [suggestions, setSuggestions] = useState<any[]>([]);
-  var [autoAllow, setAutoAllow] = useState(false);
-  var [autoRun, setAutoRun] = useState(false);
-  var [autoSwitchModes, setAutoSwitchModes] = useState(true);
-  var [simultaneousWork, setSimultaneousWork] = useState(true);
-  var [showCallSettings, setShowCallSettings] = useState(false);
-  var [omniVolume, setOmniVolume] = useState(1);
-  var [omniPitch, setOmniPitch] = useState(1);
-  var [omniRate, setOmniRate] = useState(1);
-  var [omniVoice, setOmniVoice] = useState("");
-  var [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [typing, setTyping] = useState(false);
+  const [typingStatus, setTypingStatus] = useState("Omni is typing...");
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [autoAllow, setAutoAllow] = useState(false);
+  const [autoRun, setAutoRun] = useState(false);
+  const [autoSwitchModes, setAutoSwitchModes] = useState(true);
+  const [simultaneousWork, setSimultaneousWork] = useState(true);
+  const [showCallSettings, setShowCallSettings] = useState(false);
+  const [omniVolume, setOmniVolume] = useState(1);
+  const [omniPitch, setOmniPitch] = useState(1);
+  const [omniRate, setOmniRate] = useState(1);
+  const [omniVoice, setOmniVoice] = useState("");
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   useEffect(() => {
     const loadVoices = () => {
@@ -2607,7 +2694,7 @@ function AppInner({ user }: { user: any }) {
     loadVoices();
     window.speechSynthesis.onvoiceschanged = loadVoices;
   }, []);
-  var chatEnd = useRef<any>(null);
+  const chatEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!typing) return;
@@ -2627,57 +2714,75 @@ function AppInner({ user }: { user: any }) {
     return () => clearInterval(iv);
   }, [typing]);
 
-  var [previewHtml, setPreviewHtml] = useState("");
-  var [previewCode, setPreviewCode] = useState("");
-  var [previewBuilding, setPreviewBuilding] = useState(false);
-  var [previewTab, setPreviewTab] = useState("app");
+  const [previewHtml, setPreviewHtml] = useState("");
+  const [previewCode, setPreviewCode] = useState("");
+  const [previewBuilding, setPreviewBuilding] = useState(false);
+  const [previewTab, setPreviewTab] = useState("app");
 
-  var [sandboxHtml, setSandboxHtml] = useState("");
-  var [sandboxUrl, setSandboxUrl] = useState("");
-  var [sandboxLoaded, setSandboxLoaded] = useState("");
+  const [sandboxHtml, setSandboxHtml] = useState("");
+  const [sandboxUrl, setSandboxUrl] = useState("");
+  const [sandboxLoaded, setSandboxLoaded] = useState("");
 
-  var [edFile, setEdFile] = useState<any>(null);
-  var [edContent, setEdContent] = useState("");
-  var [showAgentChat, setShowAgentChat] = useState(false);
-  var [agentChatInput, setAgentChatInput] = useState("");
-  var [agentChatTo, setAgentChatTo] = useState("Omni");
-  var [edDirty, setEdDirty] = useState(false);
+  const [edFile, setEdFile] = useState<string | null>(null);
+  const [edContent, setEdContent] = useState("");
+  const [showAgentChat, setShowAgentChat] = useState(false);
+  const [agentChatInput, setAgentChatInput] = useState("");
+  const [agentChatTo, setAgentChatTo] = useState("Omni");
+  const [edDirty, setEdDirty] = useState(false);
 
-  var [cwd, setCwd] = useState("/root");
-  var [tLines, setTLines] = useState([{t:"sys",x:"OmniOS Terminal v6 — Ctrl+K palette | Up/Down history | pipe: cmd | cmd"}]);
-  var [tIn, setTIn] = useState("");
-  var [personality, setPersonality] = useState(() => localStorage.getItem("omni_personality") || "cyber-noir");
-  var [tSearch, setTSearch] = useState("");
-  var [showTHistory, setShowTHistory] = useState(false);
-  var [tBusy, setTBusy] = useState(false);
-  var tEnd = useRef<any>(null);
-  var [tHistory, setTHistory] = useState<any[]>([]);
-  var [tHistIdx, setTHistIdx] = useState(-1);
-  var [aliases] = useState<any>({ll:"ls -la",la:"ls -a",".":"cd ..",gst:"git status",gs:"git status",gc:"git commit",gp:"git push",cls:"clear",py:"python3",q:"exit"});
+  const [cwd, setCwd] = useState("/root");
+  const [tLines, setTLines] = useState([{t:"sys",x:"OmniOS Terminal v7 — Ctrl+K palette | Up/Down history | pipe: cmd | cmd | type 'help' for commands"}]);
+  const [tIn, setTIn] = useState("");
+  const [personality, setPersonality] = useState(() => localStorage.getItem("omni_personality") || "cyber-noir");
+  const [tSearch, setTSearch] = useState("");
+  const [showTHistory, setShowTHistory] = useState(false);
+  const [tBusy, setTBusy] = useState(false);
+  const tEnd = useRef<HTMLDivElement>(null);
+  const [tHistory, setTHistory] = useState<string[]>([]);
+  const [tHistIdx, setTHistIdx] = useState(-1);
+  const [aliases] = useState<Record<string, string>>({
+    ll:"ls -la", la:"ls -a", "..":"cd ..", gst:"git status", gs:"git status",
+    gc:"git commit", gp:"git push", cls:"clear", py:"python3", q:"exit",
+    h:"help", man:"help", pwd:"echo $CWD", whoami:"echo root",
+    date:"echo $(date)", uptime:"echo $(uptime)", df:"echo 'Filesystem: 94% used'",
+    top:"echo 'CPU: 45% | RAM: 62% | GPU: 38%'", neofetch:"echo 'OmniOS v10.7 | kernel: 6.1.0-omni'"
+  });
 
-  var [ocMode, setOcMode] = useState<any>(null);
-  var [ocMsgs, setOcMsgs] = useState<any[]>([]);
-  var [ocSuggestions, setOcSuggestions] = useState<any[]>([]);
-  var [ocInput, setOcInput] = useState("");
-  var [ocTyping, setOcTyping] = useState(false);
-  var ocEnd = useRef<any>(null);
+  const [ocMode, setOcMode] = useState<string | null>(null);
+  const [ocMsgs, setOcMsgs] = useState<any[]>([]);
+  const [ocSuggestions, setOcSuggestions] = useState<any[]>([]);
+  const [ocInput, setOcInput] = useState("");
+  const [ocTyping, setOcTyping] = useState(false);
+  const ocEnd = useRef<HTMLDivElement>(null);
 
-  var [secLogs, setSecLogs] = useState([{type:"INFO",msg:"System initialized",warn:false}]);
-  var [lockdown, setLockdown] = useState(false);
-  var [omniClawEnabled, setOmniClawEnabled] = useState(true);
+  const [secLogs, setSecLogs] = useState([
+    {type:"INFO",msg:"System initialized",warn:false},
+    {type:"INFO",msg:"Firewall rules loaded (247 rules)",warn:false},
+    {type:"INFO",msg:"SSL certificates verified",warn:false},
+    {type:"INFO",msg:"Intrusion detection system active",warn:false}
+  ]);
+  const [lockdown, setLockdown] = useState(false);
+  const [omniClawEnabled, setOmniClawEnabled] = useState(true);
 
-  var [sys, setSys] = useState({cpu:45,ram:62,gpu:38});
-  var [mHist, setMHist] = useState<any[]>([]);
-  var [pipe, setPipe] = useState<any[]>([]);
-  var [tasks, setTasks] = useState<any[]>([
+  const [sys, setSys] = useState({cpu:45,ram:62,gpu:38});
+  const [mHist, setMHist] = useState<any[]>([]);
+  const [pipe, setPipe] = useState<any[]>([]);
+  const [tasks, setTasks] = useState<any[]>([
     { id: "T-101", title: "System Initialization", status: "completed", progress: 100, agent: "Core", dependencies: [], duration: 3, startTime: Date.now() - 10000 },
     { id: "T-102", title: "OmniClaw Integration", status: "running", progress: 0, agent: "Omni", dependencies: ["T-101"], duration: 8, startTime: Date.now() },
     { id: "T-103", title: "Gantt Chart UI", status: "running", progress: 0, agent: "Coder", dependencies: ["T-101"], duration: 5, startTime: Date.now() },
     { id: "T-104", title: "Final Validation", status: "running", progress: 0, agent: "QA", dependencies: ["T-102", "T-103"], duration: 4, startTime: Date.now() }
   ]);
-  var [expandedTask, setExpandedTask] = useState<any>(null);
+  const [expandedTask, setExpandedTask] = useState<string | null>(null);
 
-  var [fs, setFs] = useState<any>({"/root":{t:"d",ch:["projects","uploads","config.json"]},"/root/projects":{t:"d",ch:[]},"/root/uploads":{t:"d",ch:[]},"/root/config.json":{t:"f",c:'{"v":"10"}'}});
+  const [fs, setFs] = useState<any>({
+    "/root":{t:"d",ch:["projects","uploads","config.json",".omnirc"]},
+    "/root/projects":{t:"d",ch:["README.md"]},
+    "/root/uploads":{t:"d",ch:[]},
+    "/root/config.json":{t:"f",c:'{"version":"10.7","theme":"cyber","modules":["neural","vision","codegen"]}'},
+    "/root/.omnirc":{t:"f",c:'# OmniOS Runtime Config\nauto_save=true\nmax_agents=10\nlog_level=info'},
+    "/root/projects/README.md":{t:"f",c:'# My OmniOS Project\n\nWelcome to OmniOS v10.7\n\n## Getting Started\n\nUse the terminal or chat to interact with Omni.'}
+  });
 
   const handleFileUpload = async (e: any) => {
     const file = e.target.files[0];
@@ -2726,15 +2831,15 @@ function AppInner({ user }: { user: any }) {
     }
   };
 
-  var [memories, setMemories] = useState<any[]>([]);
-  var [memQ, setMemQ] = useState("");
-  var [memCat, setMemCat] = useState("");
+  const [memories, setMemories] = useState<any[]>([]);
+  const [memQ, setMemQ] = useState("");
+  const [memCat, setMemCat] = useState("");
 
-  var [lastConfidence, setLastConfidence] = useState<any>(null);
+  const [lastConfidence, setLastConfidence] = useState<number | null>(null);
 
-  var toast = useCallback(function(m: string,t: string){
-    var id=Math.random().toString(36).slice(2,8);
-    setToasts(function(p){return p.concat([{id:id,m:m,t:t||"info"}])});
+  const toast = useCallback(function(m: string,t: string){
+    const id = uniqueId("toast");
+    setToasts(function(p){return p.concat([{id,m,t:t||"info"}])});
     setTimeout(function(){
       setToasts(function(p){return p.filter(function(x){return x.id!==id})})
     },3500)
@@ -2750,18 +2855,18 @@ function AppInner({ user }: { user: any }) {
     return () => clearTimeout(timeout);
   }, [edContent, edFile, edDirty, writeFile]);
 
-  var switchView = function(v: string){
+  const switchView = function(v: string){
     setUndoStack(function(p){return p.concat([{view:view}]).slice(-50)});
     setRedoStack([]);
     setView(v);
     if(isMobile)setShowNav(false)
   };
 
-  var addPipe = useCallback(function(a: string,m: string,t: string){
+  const addPipe = useCallback(function(a: string,m: string,t: string){
     setPipe(function(p){return p.concat([{id:Math.random().toString(36).slice(2),a:a,m:m,t:t||"info"}]).slice(-30)})
   },[]);
 
-  var addTask = useCallback(function(title: string, agent: string, dependencies: string[] = [], duration: number = 5){
+  const addTask = useCallback(function(title: string, agent: string, dependencies: string[] = [], duration: number = 5){
     setTasks(function(p){
       return p.concat([{
         id: "T-" + Math.floor(100 + Math.random() * 900),
@@ -2777,70 +2882,76 @@ function AppInner({ user }: { user: any }) {
   },[]);
 
   useEffect(() => {
+    const TICK_INTERVAL_MS = 1000;
     const iv = setInterval(() => {
       setTasks(prev => prev.map(t => {
         if (t.status === "completed" || t.status === "failed") return t;
-        
-        // Check dependencies
+
+        // Check dependencies are met
         const depsMet = (t.dependencies || []).every((depId: string) => {
           const dep = prev.find(p => p.id === depId);
           return dep && dep.status === "completed";
         });
 
-        if (!depsMet) return t;
+        if (!depsMet) return { ...t, status: t.status === "running" ? "blocked" : t.status };
 
-        const increment = 100 / (t.duration || 10);
+        // Unblock if was blocked and deps now met
+        const status = t.status === "blocked" ? "running" : t.status;
+
+        // Duration is in seconds, tick every TICK_INTERVAL_MS
+        const durationSeconds = (t.duration || 10) * 1;
+        const increment = (TICK_INTERVAL_MS / 1000) / durationSeconds * 100;
         const newProgress = Math.min(100, t.progress + increment);
-        if (newProgress === 100 && t.status !== "completed") {
+        if (newProgress >= 100 && status !== "completed") {
           toast(`Task Completed: ${t.title} (${t.id})`, "success");
           return { ...t, progress: 100, status: "completed" };
         }
-        return { ...t, progress: newProgress };
+        return { ...t, progress: newProgress, status };
       }));
-    }, 1000);
+    }, TICK_INTERVAL_MS);
     return () => clearInterval(iv);
   }, [toast]);
 
-  var writeFile = useCallback(function(path: string,content: string){
+  const writeFile = useCallback(function(path: string,content: string){
     setFs(function(p: any){
-      var n=Object.assign({},p);
+      const n=Object.assign({},p);
       n[path]={t:"f",c:content};
-      var pts=path.split("/");
-      var fn=pts.pop();
-      var dir=pts.join("/")||"/";
+      const pts=path.split("/");
+      const fn=pts.pop();
+      const dir=pts.join("/")||"/";
       if(n[dir]&&n[dir].t==="d"&&n[dir].ch.indexOf(fn)===-1)n[dir]=Object.assign({},n[dir],{ch:n[dir].ch.concat([fn])});
       return n
     })
   },[]);
 
-  var mkDir = useCallback(function(path: string){
+  const mkDir = useCallback(function(path: string){
     setFs(function(p: any){
-      var n=Object.assign({},p);
+      const n=Object.assign({},p);
       n[path]={t:"d",ch:[]};
-      var pts=path.split("/");
-      var dn=pts.pop();
-      var dir=pts.join("/")||"/";
+      const pts=path.split("/");
+      const dn=pts.pop();
+      const dir=pts.join("/")||"/";
       if(n[dir]&&n[dir].t==="d"&&n[dir].ch.indexOf(dn)===-1)n[dir]=Object.assign({},n[dir],{ch:n[dir].ch.concat([dn])});
       return n
     })
   },[]);
 
   useEffect(function(){
-    var ck=function(){setIsMobile(window.innerWidth<768)};
+    const ck=function(){setIsMobile(window.innerWidth<768)};
     ck();
     window.addEventListener("resize",ck);
     return function(){window.removeEventListener("resize",ck)}
   },[]);
 
   useEffect(function(){
-    var handler = function(e: any){
+    const handler = function(e: any){
       if ((e.metaKey||e.ctrlKey)&&e.key==="k"){e.preventDefault();setShowCmdPalette(function(p){return !p})}
       if ((e.metaKey||e.ctrlKey)&&e.key==="w"){e.preventDefault();setShowWorkspacePicker(function(p){return !p})}
       if ((e.metaKey||e.ctrlKey)&&e.key==="/"){e.preventDefault();setShowGlobalSearch(function(p){return !p})}
       if (e.key==="?"&&!e.target.matches("input,textarea,select")){setShowKeyGuide(function(p){return !p})}
       if ((e.metaKey||e.ctrlKey)&&e.key==="z"&&!e.shiftKey){
         if(undoStack.length>0){
-          var last=undoStack[undoStack.length-1];
+          const last=undoStack[undoStack.length-1];
           setRedoStack(function(p){return p.concat([{view:view}])});
           setUndoStack(function(p){return p.slice(0,-1)});
           if(last.view)setView(last.view)
@@ -2848,7 +2959,7 @@ function AppInner({ user }: { user: any }) {
       }
       if ((e.metaKey||e.ctrlKey)&&(e.key==="y"||(e.key==="z"&&e.shiftKey))){
         if(redoStack.length>0){
-          var next=redoStack[redoStack.length-1];
+          const next=redoStack[redoStack.length-1];
           setUndoStack(function(p){return p.concat([{view:view}])});
           setRedoStack(function(p){return p.slice(0,-1)});
           if(next.view)setView(next.view)
@@ -2864,12 +2975,12 @@ function AppInner({ user }: { user: any }) {
   },[view, undoStack, redoStack]);
 
   useEffect(function(){
-    var iv=setInterval(function(){
+    const iv=setInterval(function(){
       setUptime(function(p){return p+1.5});
-      var nc=Math.floor(Math.random()*40)+30,nr=Math.floor(Math.random()*20)+50;
+      const nc=Math.floor(Math.random()*40)+30,nr=Math.floor(Math.random()*20)+50;
       setSys({cpu:nc,ram:nr,gpu:Math.floor(Math.random()*30)+25});
       setMHist(function(p){
-        var n=p.concat([{time:new Date().toLocaleTimeString().split(" ")[0],cpu:nc,ram:nr}]);
+        const n=p.concat([{time:new Date().toLocaleTimeString().split(" ")[0],cpu:nc,ram:nr}]);
         return n.length>25?n.slice(1):n
       });
       setTasks(function(p){
@@ -2895,13 +3006,13 @@ function AppInner({ user }: { user: any }) {
     };
   }, [cameraStream]);
 
-  var toggleCamera = useCallback(async function(){
+  const toggleCamera = useCallback(async function(){
     if(cameraEnabled&&cameraStream){
       cameraStream.getTracks().forEach(function(t: any){t.stop()});
       setCameraStream(null);setCameraEnabled(false);toast("Camera off","info");return;
     }
     try{
-      var stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:160,height:120},audio:false});
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:160,height:120},audio:false});
       setCameraStream(stream);setCameraEnabled(true);toast("Camera on — Omni can see you","success");
     }catch(e){toast("Camera denied","warning")}
   },[cameraEnabled,cameraStream,toast]);
@@ -2914,7 +3025,7 @@ function AppInner({ user }: { user: any }) {
     };
   }, [micStream]);
 
-  var toggleMic = useCallback(async function() {
+  const toggleMic = useCallback(async function() {
     if (micEnabled && micStream) {
       micStream.getTracks().forEach(function(t: any){t.stop()});
       setMicStream(null);
@@ -2927,7 +3038,7 @@ function AppInner({ user }: { user: any }) {
       return;
     }
     try {
-      var stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -2944,7 +3055,7 @@ function AppInner({ user }: { user: any }) {
     }
   }, [micEnabled, micStream, toast]);
 
-  var startVoiceCommand = useCallback(function() {
+  const startVoiceCommand = useCallback(function() {
     if (!micEnabled) {
       toast("Enable microphone first", "warning");
       return;
@@ -2989,18 +3100,18 @@ function AppInner({ user }: { user: any }) {
     if(cameraRef.current&&cameraStream){cameraRef.current.srcObject=cameraStream}
   },[cameraStream]);
 
-  var omniSpeak = useCallback(function(text: string, force: boolean = false){
+  const omniSpeak = useCallback(function(text: string, force: boolean = false){
     if((!voiceEnabled && !force)||!window.speechSynthesis||!text)return;
     window.speechSynthesis.cancel();
-    var chunks=text.replace(/\*\*/g,"").replace(/`[^`]+`/g,"code").split(/[.!?\n]+/).filter(function(s){return s.trim().length>2});
-    var idx=0;
+    const chunks=text.replace(/\*\*/g,"").replace(/`[^`]+`/g,"code").split(/[.!?\n]+/).filter(function(s){return s.trim().length>2});
+    let idx=0;
     setOmniSpeaking(true);
-    var speakNext=function(){
+    const speakNext=function(){
       if(idx>=chunks.length){setOmniSpeaking(false);return}
-      var u=new SpeechSynthesisUtterance(chunks[idx].trim());
+      const u=new SpeechSynthesisUtterance(chunks[idx].trim());
       u.rate=omniRate;u.pitch=omniPitch;u.volume=omniVolume;
-      var voices=window.speechSynthesis.getVoices();
-      var selectedVoice = voices.find(v => v.name === omniVoice) || voices.find(function(v){return v.name.indexOf("Google")>=0&&v.lang==="en-US"})||voices.find(function(v){return v.lang.indexOf("en")===0})||voices[0];
+      const voices=window.speechSynthesis.getVoices();
+      const selectedVoice = voices.find(v => v.name === omniVoice) || voices.find(function(v){return v.name.indexOf("Google")>=0&&v.lang==="en-US"})||voices.find(function(v){return v.lang.indexOf("en")===0})||voices[0];
       if(selectedVoice)u.voice=selectedVoice;
       u.onend=function(){idx++;speakNext()};
       u.onerror=function(){setOmniSpeaking(false)};
@@ -3009,12 +3120,12 @@ function AppInner({ user }: { user: any }) {
     speakNext();
   },[voiceEnabled, omniVolume, omniPitch, omniRate, omniVoice]);
 
-  var memCtx = useCallback(function(){
-    var f=memories.filter(function(m){return m.cat==="fact"}).slice(0,8).map(function(m){return m.text});
+  const memCtx = useCallback(function(){
+    const f=memories.filter(function(m){return m.cat==="fact"}).slice(0,8).map(function(m){return m.text});
     return f.length?"\nMemory: "+f.join("; "):""
   },[memories]);
 
-  var buildSP = useCallback(function(){
+  const buildSP = useCallback(function(){
     let modeInstruction = "";
     if (featureMode === "research") {
       modeInstruction = "\nCURRENT MODE: RESEARCH. Focus on deep analysis, web searching, and NVIDIA Omniverse integration. Provide detailed reports and factual summaries.";
@@ -3058,19 +3169,19 @@ function AppInner({ user }: { user: any }) {
     return "You are Omni, the advanced AI core of OmniOS v10, with capabilities on par with Claude Code and Gemini 2.0. You specialize in software architecture, deep research, and autonomous system evolution."+memCtx()+modeInstruction+"\n"+(personalityInstructions[personality] || "")+(showThinking?"\nThink step-by-step before acting. Show your reasoning briefly.":"")+"\nMode: "+(chatMode==="plan"?"PLAN only - outline steps, no actions.":"RUN - ALWAYS use <OMNI_ACTION> for ANY code/build request.")+"\n\nCRITICAL: When asked to build/code/create ANYTHING, you MUST respond with <OMNI_ACTION> JSON. NEVER output raw code as text. ALL code goes inside write_file actions.\n\n<OMNI_ACTION>\n{\"actions\":[{\"type\":\"write_file\",\"path\":\"/root/app.html\",\"content\":\"<!DOCTYPE html><html>...FULL CODE HERE...</html>\"},{\"type\":\"deploy_sandbox\"},{\"type\":\"switch_mode\",\"mode\":\"coding\"}]}\n</OMNI_ACTION>\n\nAction types: write_file, deploy_sandbox, create_task, remember, run_command, install, navigate, generate_image, update_agent, send_agent_message, call_agent, switch_mode, switch_personality, create_task_plan, agent_remember, agent_use_tool.\n\nAUTONOMY:" + autonomyStr + "\n\nCAPABILITIES:\n- Advanced Coding: Write production-ready, modular, and optimized code. Implement complex logic and beautiful UI.\n- Deep Research: Use web search to synthesize information from multiple sources. Provide comprehensive reports.\n- Feedback & Suggestions: After EVERY coding task, you MUST analyze the code and provide a list of 3-5 specific, actionable suggestions for improvement (performance optimizations, readability enhancements, security) directly in your chat message.\n- Self-Correction: Analyze your own code for potential bugs or optimizations before deploying.\n- Task Planning: For complex requests (e.g., 'research and build a website'), FIRST use the 'create_task_plan' action (e.g., {\"type\":\"create_task_plan\",\"plan\":[{\"step\":1,\"mode\":\"research\",\"description\":\"...\"},{\"step\":2,\"mode\":\"coding\",\"description\":\"...\"}]}) to outline the steps. Wait for the user to confirm before executing.\n\nRULES:\n- EVERY build request = write_file with COMPLETE code + deploy_sandbox. NO EXCEPTIONS.\n- NEVER put code in the message text. ALL code goes in write_file content.\n- Write COMPLETE production HTML+CSS+JS. Stunning design. NEVER placeholders.\n- The content field must contain the ENTIRE file as a single string.\n- After write_file, ALWAYS include deploy_sandbox to show it in preview.\n- For questions/chat that don't need code, respond normally without OMNI_ACTION.\nFiles: "+Object.keys(fs).filter(function(k){return fs[k].t==="f"}).join(",");
   },[memCtx,chatMode,fs,showThinking,featureMode,personality,autoSwitchModes,simultaneousWork]);
 
-  var [triggerNextTask, setTriggerNextTask] = useState(false);
+  const [triggerNextTask, setTriggerNextTask] = useState(false);
 
-  var processActions = useCallback(async function(resp: string){
-    var am = resp.match(/<OMNI_ACTION>([\s\S]*?)<\/OMNI_ACTION>/);
-    var displayMsg = resp;
-    var planData = null;
+  const processActions = useCallback(async function(resp: string){
+    const am = resp.match(/<OMNI_ACTION>([\s\S]*?)<\/OMNI_ACTION>/);
+    let displayMsg = resp;
+    let planData = null;
     if (am) {
       try {
-        var data = JSON.parse(am[1]);
+        const data = JSON.parse(am[1]);
         displayMsg = data.message || "Done.";
-        var actions = data.actions || [];
-        for (var i = 0; i < actions.length; i++) {
-          var a = actions[i];
+        const actions = data.actions || [];
+        for (let i = 0; i < actions.length; i++) {
+          const a = actions[i];
           if (a.type==="create_task_plan"&&a.plan) {
             planData = a.plan;
             displayMsg = "I have created a Task Implementation Plan. Please review and confirm.";
@@ -3085,10 +3196,10 @@ function AppInner({ user }: { user: any }) {
             addPipe("Coder","Wrote "+a.path.split("/").pop(),"success");
             toast("File: "+a.path.split("/").pop(),"success");
             setPreviewBuilding(true); setPreviewCode(""); setPreviewHtml("");
-            var lines = a.content.split("\n");
-            for (var j=0; j<Math.min(lines.length,60); j++) {
+            const lines = a.content.split("\n");
+            for (let j=0; j<Math.min(lines.length,60); j++) {
               await new Promise(function(r){setTimeout(r,12)});
-              var line = lines[j];
+              const line = lines[j];
               setPreviewCode(function(p){return p+(p?"\n":"")+line});
             }
             setPreviewHtml(a.content);
@@ -3187,14 +3298,15 @@ function AppInner({ user }: { user: any }) {
               
               let toolResult = "[Simulated Result]";
               if (a.tool === "calculator") {
-                try {
-                  // eslint-disable-next-line no-eval
-                  toolResult = String(eval(a.query));
-                } catch(e) {
-                  toolResult = "Error evaluating expression";
-                }
+                toolResult = safeEvaluate(a.query);
               } else if (a.tool === "fs_explorer") {
                 toolResult = "Files: " + Object.keys(fs).join(", ");
+              } else if (a.tool === "web_search") {
+                toolResult = `Search results for "${a.query}": [Simulated web search results]`;
+              } else if (a.tool === "system_monitor") {
+                toolResult = `CPU: ${Math.floor(Math.random()*40+30)}%, RAM: ${Math.floor(Math.random()*30+50)}%, GPU: ${Math.floor(Math.random()*20+40)}%`;
+              } else if (a.tool === "database_query") {
+                toolResult = `Query executed: ${a.query}. Returned ${Math.floor(Math.random()*100)} rows.`;
               }
               
               setAgentMessages(function(p: any){
@@ -3225,17 +3337,17 @@ function AppInner({ user }: { user: any }) {
     return { displayMsg, planData };
   },[writeFile,mkDir,addPipe,toast,addTask,cwd,setFeatureMode,setPersonality,fs]);
 
-  var sendMsg = async function(overrideText?: string) {
-    var userText = overrideText || (inputRef.current ? inputRef.current.value.trim() : "");
+  const sendMsg = async function(overrideText?: string) {
+    const userText = overrideText || (inputRef.current ? inputRef.current.value.trim() : "");
     if (!userText||typing) return;
-    var ts = new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+    const ts = new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
     setMsgs(function(p){return p.concat([{id:Date.now(),sender:"U",text:userText,isOmni:false,ts:ts}])});
     if(!overrideText && inputRef.current) inputRef.current.value = "";
     setTyping(true);
     setSuggestions([]);
     setOmniEmotion("thinking");
-    var useSearch = featureMode === "research" || ["search","find","look up","what is","latest","news","who is"].some(function(w){return userText.toLowerCase().indexOf(w)>=0});
-    var aiMsgs = msgs.slice(-8).map(function(m){return{role:m.isOmni?"assistant":"user",content:m.text||"[media]"}}).concat([{role:"user",content:userText}]);
+    const useSearch = featureMode === "research" || ["search","find","look up","what is","latest","news","who is"].some(function(w){return userText.toLowerCase().indexOf(w)>=0});
+    const aiMsgs = msgs.slice(-8).map(function(m){return{role:m.isOmni?"assistant":"user",content:m.text||"[media]"}}).concat([{role:"user",content:userText}]);
     
     // Call OmniClaw as part of the processing if needed (or just to keep it active)
     callOmniClaw(userText, setOmniStatus);
@@ -3338,30 +3450,36 @@ function AppInner({ user }: { user: any }) {
       }
     }
 
-    var resp = await aiCall(buildSP(),aiMsgs,{maxTokens:modelMode==="pro"?4096:1024,webSearch:useSearch});
+    const resp = await aiCall(buildSP(),aiMsgs,{maxTokens:modelMode==="pro"?4096:1024,webSearch:useSearch});
     if (!resp) {
       setTyping(false);
       setOmniEmotion("concerned");
       toast("AI response failed. Would you like to retry?", "error");
       return;
     }
-    var { displayMsg, planData } = await processActions(resp);
-    omniSpeak(displayMsg);
-    var conf = resp ? Math.min(98, Math.max(60, 70 + Math.floor(displayMsg.length / 50) + (displayMsg.indexOf("```") >= 0 ? 10 : 0) + (displayMsg.indexOf("<OMNI_ACTION>") >= 0 ? 8 : 0))) : 0;
+    const { displayMsg, planData } = await processActions(resp);
+    const conf = resp ? clamp(70 + Math.floor(displayMsg.length / 50) + (displayMsg.indexOf("```") >= 0 ? 10 : 0) + (displayMsg.indexOf("<OMNI_ACTION>") >= 0 ? 8 : 0), 60, 98) : 0;
     setLastConfidence(conf);
     setMsgs(function(p){return p.concat([{id:Date.now()+1,sender:"O",text:displayMsg,plan:planData,isOmni:true,ts:new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}])});
     setTyping(false);
     omniSpeak(displayMsg);
-    var emo="neutral";
-    var lowerMsg = displayMsg.toLowerCase();
-    if(lowerMsg.indexOf("!")>=0||lowerMsg.indexOf("built")>=0||lowerMsg.indexOf("deployed")>=0)emo="happy";
-    else if(lowerMsg.indexOf("error")>=0||lowerMsg.indexOf("fail")>=0||lowerMsg.indexOf("sorry")>=0)emo="concerned";
-    else if(lowerMsg.indexOf("think")>=0||lowerMsg.indexOf("let me")>=0||lowerMsg.indexOf("consider")>=0)emo="thinking";
-    else if(lowerMsg.indexOf("?")>=0||lowerMsg.indexOf("interesting")>=0)emo="curious";
-    else if(lowerMsg.indexOf("done")>=0||lowerMsg.indexOf("complete")>=0||lowerMsg.indexOf("success")>=0)emo="proud";
-    else if(lowerMsg.indexOf("sad")>=0||lowerMsg.indexOf("unfortunate")>=0||lowerMsg.indexOf("apologize")>=0)emo="sad";
-    else if(lowerMsg.indexOf("angry")>=0||lowerMsg.indexOf("mad")>=0||lowerMsg.indexOf("frustrated")>=0)emo="angry";
-    else if(lowerMsg.indexOf("calm")>=0||lowerMsg.indexOf("relax")>=0||lowerMsg.indexOf("peace")>=0)emo="calm";
+    let emo="neutral";
+    const lowerMsg = displayMsg.toLowerCase();
+    const emotionMap: [string[], string][] = [
+      [["!", "built", "deployed", "created", "awesome", "great", "excellent"], "happy"],
+      [["error", "fail", "sorry", "broken", "crash", "bug"], "concerned"],
+      [["think", "let me", "consider", "analyze", "processing", "evaluating"], "thinking"],
+      [["?", "interesting", "curious", "wonder", "hmm"], "curious"],
+      [["done", "complete", "success", "finished", "ready", "perfect"], "proud"],
+      [["sad", "unfortunate", "apologize", "regret", "miss"], "sad"],
+      [["angry", "mad", "frustrated", "annoyed", "irritated"], "angry"],
+      [["calm", "relax", "peace", "serene", "zen", "meditate"], "calm"],
+      [["warn", "caution", "careful", "attention", "alert"], "alert"],
+      [["search", "research", "found", "discover", "explore"], "focused"],
+    ];
+    for (const [keywords, emotion] of emotionMap) {
+      if (keywords.some(k => lowerMsg.includes(k))) { emo = emotion; break; }
+    }
     setOmniEmotion(emo);
     setTimeout(function(){setOmniEmotion("neutral")},8000);
   };
@@ -3375,7 +3493,7 @@ function AppInner({ user }: { user: any }) {
     }
   }, [triggerNextTask, sendMsg]);
 
-  var navSections = [
+  const navSections = [
     {label:"Core",items:[
       {id:"live",type:"live",color:"#ff0088",label:"Omni Chat"},
       {id:"omniclaw",type:"vision",color:"#00ffff",label:"OmniClaw Hub"},
@@ -3390,10 +3508,10 @@ function AppInner({ user }: { user: any }) {
     ]}
   ];
 
-  var filteredCmds: any[] = [];
-  var mxH = isMobile ? "calc(100vh - 70px)" : "calc(100vh - 96px)";
+  const filteredCmds: any[] = [];
+  const mxH = isMobile ? "calc(100vh - 70px)" : "calc(100vh - 96px)";
 
-  var renderMd=function(text: string){
+  const renderMd=function(text: string){
     if(!text)return"";
     return text.split(/(```[\s\S]*?```|`[^`]+`|\*\*.*?\*\*|\*.*?\*|~~.*?~~|\[.*?\]\(.*?\))/g).map(function(p,i){
       if(p.indexOf("```")===0)return <code key={i} style={{background:"rgba(0,0,0,.3)",padding:"2px 4px",borderRadius:3,fontSize:"0.9em",color:"#6ee7b7"}}>{p.slice(3,-3)}</code>;
@@ -3401,13 +3519,13 @@ function AppInner({ user }: { user: any }) {
       if(p.indexOf("**")===0&&p.lastIndexOf("**")===p.length-2)return <strong key={i} style={{color:"#e5e7eb"}}>{p.slice(2,-2)}</strong>;
       if(p.indexOf("*")===0&&p.lastIndexOf("*")===p.length-1&&p.length>2)return <em key={i} style={{color:"#d1d5db"}}>{p.slice(1,-1)}</em>;
       if(p.indexOf("~~")===0&&p.lastIndexOf("~~")===p.length-2)return <del key={i} style={{color:"#6b7280"}}>{p.slice(2,-2)}</del>;
-      var lm=p.match(/^\[(.*?)\]\((.*?)\)$/);
+      const lm=p.match(/^\[(.*?)\]\((.*?)\)$/);
       if(lm)return <a key={i} href={lm[2]} target="_blank" rel="noopener" style={{color:T.accent,textDecoration:"underline"}}>{lm[1]}</a>;
       return p
     })
   };
 
-  var renderChat = function(messages: any[]){
+  const renderChat = function(messages: any[]){
     return messages.map(function(m){return(
       <div key={m.id} style={{display:"flex",gap:5,maxWidth:"92%",flexDirection:m.isOmni?"row":"row-reverse",alignSelf:m.isOmni?"flex-start":"flex-end"}}>
         {m.isOmni?<OmniAvatar speaking={omniSpeaking&&m.id===messages[messages.length-1].id} emotion={omniEmotion} size={24} minimal={true}/>
@@ -3517,11 +3635,11 @@ function AppInner({ user }: { user: any }) {
 
         <nav className="gl" style={isMobile?{position:"fixed",left:0,top:44,bottom:0,width:240,zIndex:100,padding:6,overflowY:"auto",pointerEvents:"auto",display:showNav?"flex":"none",flexDirection:"column",gap:0,boxShadow:"4px 0 30px rgba(0,0,0,.8)"}:{padding:4,overflowY:"auto",pointerEvents:"auto",display:"flex",flexDirection:"column",gap:0,borderRight:"1px solid rgba(255,255,255,.07)"}}>
           {navSections.map(function(s,i){
-            var hasActive=s.items.some(function(it){return it.id===view});
-            var isCollapsed=collapsedNav[s.label]&&!hasActive;
+            const hasActive=s.items.some(function(it){return it.id===view});
+            const isCollapsed=collapsedNav[s.label]&&!hasActive;
             return(
               <div key={i}>
-                <div onClick={function(){setCollapsedNav(function(p: any){var n=Object.assign({},p);n[s.label]=!n[s.label];return n})}} style={{fontSize:7,color:hasActive?T.accent:"#374151",textTransform:"uppercase",letterSpacing:".12em",fontWeight:700,padding:"3px 7px",marginTop:i?5:0,borderBottom:"1px solid rgba(255,255,255,.03)",marginBottom:1,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <div onClick={function(){setCollapsedNav(function(p: any){const n=Object.assign({},p);n[s.label]=!n[s.label];return n})}} style={{fontSize:7,color:hasActive?T.accent:"#374151",textTransform:"uppercase",letterSpacing:".12em",fontWeight:700,padding:"3px 7px",marginTop:i?5:0,borderBottom:"1px solid rgba(255,255,255,.03)",marginBottom:1,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                   <span>{s.label}</span>
                   <span style={{fontSize:8,color:"#374151",transform:isCollapsed?"rotate(-90deg)":"rotate(0)",transition:"transform .15s"}}>{"▾"}</span>
                 </div>
@@ -3946,11 +4064,11 @@ function AppInner({ user }: { user: any }) {
               {[{l:"CPU",v:sys.cpu,c:"#00ffff"},{l:"RAM",v:sys.ram,c:"#d946ef"},{l:"GPU",v:sys.gpu,c:"#22d3ee"},{l:"Disk",v:16,c:"#f59e0b"},{l:"Net I/O",v:Math.floor(Math.random()*30+10),c:"#4ade80"},{l:"Swap",v:0,c:"#6b7280"}].map(function(m){return(<div key={m.l} style={{textAlign:"center"}}><div style={{fontSize:16,fontWeight:900,color:m.c,fontFamily:"'Orbitron',sans-serif"}}>{m.v}%</div><div style={{fontSize:6,color:"#6b7280"}}>{m.l}</div><div className="pbar" style={{marginTop:2}}><div className="pbar-f" style={{width:m.v+"%",background:m.c}}/></div></div>)})}
             </div>
             <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"1.5fr 1fr",gap:8,marginBottom:8}}>
-              <div className="gp" style={{height:120}}><AreaChart3D data={mHist} dataKeys={["cpu", "ram"]} colors={["#00ffff", "#d946ef"]} /></div>
+              <div className="gp" style={{height:120}}><Suspense fallback={<Canvas3DFallback />}><AreaChart3D data={mHist} dataKeys={["cpu", "ram"]} colors={["#00ffff", "#d946ef"]} /></Suspense></div>
               <div className="gp" style={{height:120, display: "flex", flexDirection: "column"}}>
                 <div style={{fontSize:8, color: "#9ca3af", marginBottom: 4, textTransform: "uppercase"}}>Neural Sync Status</div>
                 <div style={{flex: 1, position: "relative"}}>
-                  <NeuralSync3D />
+                  <Suspense fallback={<Canvas3DFallback />}><NeuralSync3D /></Suspense>
                   <div style={{position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none"}}>
                     <div style={{textAlign: "center"}}>
                       <div style={{fontSize: 14, fontWeight: 900, color: "#00ffff", textShadow: "0 0 10px rgba(0,255,255,0.5)"}}>98.4%</div>
@@ -3969,7 +4087,7 @@ function AppInner({ user }: { user: any }) {
                 <button 
                   onClick={async () => {
                     setOcTyping(true);
-                    var r = await aiCall("You are OmniCode. Analyze the following code and provide 3-5 specific, actionable suggestions for improvements (code quality, performance optimizations, potential bug fixes). Do not write full code, just provide the suggestions in Markdown format.", [{role:"user",content:edContent}], {maxTokens:1024});
+                    const r = await aiCall("You are OmniCode. Analyze the following code and provide 3-5 specific, actionable suggestions for improvements (code quality, performance optimizations, potential bug fixes). Do not write full code, just provide the suggestions in Markdown format.", [{role:"user",content:edContent}], {maxTokens:1024});
                     setOcSuggestions(p => [{id:Date.now(), text: r || "Error analyzing code."}, ...p]);
                     setOcTyping(false);
                   }}
@@ -4002,13 +4120,13 @@ function AppInner({ user }: { user: any }) {
                 <div style={{padding:"4px 8px",fontSize:8,color:"#6b7280",fontWeight:700,textTransform:"uppercase",letterSpacing:".1em",borderBottom:"1px solid rgba(255,255,255,.05)"}}>Explorer</div>
                 <div style={{flex:1,overflowY:"auto",padding:4}}>
                   {Object.keys(fs).map(function(k){
-                    var pts=k.split("/");var fn=pts[pts.length-1];
+                    const pts=k.split("/");const fn=pts[pts.length-1];
                     if(k==="/root")return null;
-                    var isDir = fs[k].t==="d";
-                    var ext = fn.split('.').pop()?.toLowerCase();
-                    var Icon = isDir ? Folder : (["js","ts","jsx","tsx","json"].includes(ext||"") ? FileCode : (["css","html"].includes(ext||"") ? Code : (["png","jpg","svg"].includes(ext||"") ? Image : (["txt","md"].includes(ext||"") ? FileText : File))));
-                    var color = isDir ? "#93c5fd" : "#9ca3af";
-                    return <div key={k} onClick={function(){if(!isDir){setEdFile(k);setEdContent(fs[k].c);setEdDirty(false);switchView("editor")}}} style={{padding:"3px 6px",fontSize:9,color:isDir?"#93c5fd":"#e2e8f0",cursor:"pointer",display:"flex",alignItems:"center",gap:4,paddingLeft:(pts.length-2)*10+4}}><Icon color={color} size={10}/> {fn}</div>
+                    const isDir = fs[k].t==="d";
+                    const ext = fn.split('.').pop()?.toLowerCase();
+                    const FileIcon = isDir ? Folder : (["js","ts","jsx","tsx","json"].includes(ext||"") ? FileCode : (["css","html"].includes(ext||"") ? Code : (["png","jpg","svg"].includes(ext||"") ? Image : (["txt","md"].includes(ext||"") ? FileText : File))));
+                    const color = isDir ? "#93c5fd" : "#9ca3af";
+                    return <div key={k} onClick={function(){if(!isDir){setEdFile(k);setEdContent(fs[k].c);setEdDirty(false);switchView("editor")}}} style={{padding:"3px 6px",fontSize:9,color:isDir?"#93c5fd":"#e2e8f0",cursor:"pointer",display:"flex",alignItems:"center",gap:4,paddingLeft:(pts.length-2)*10+4}}><FileIcon color={color} size={10}/> {fn}</div>
                   })}
                 </div>
               </div>
@@ -4098,20 +4216,20 @@ function AppInner({ user }: { user: any }) {
             <div style={{padding:"4px 8px",background:"#0a0e14",borderTop:"1px solid rgba(255,215,0,.1)",display:"flex",alignItems:"center",gap:4}}>
               <span style={{color:"#34d399",fontSize:10}}>{cwd}$</span>
               <input className="inp" value={tIn} onChange={function(e){setTIn(e.target.value)}} onKeyDown={function(e){
-                if(e.key==="ArrowUp"){e.preventDefault();if(tHistIdx<tHistory.length-1){var ni=tHistIdx+1;setTHistIdx(ni);setTIn(tHistory[tHistory.length-1-ni])}}
-                if(e.key==="ArrowDown"){e.preventDefault();if(tHistIdx>0){var ni=tHistIdx-1;setTHistIdx(ni);setTIn(tHistory[tHistory.length-1-ni])}else{setTHistIdx(-1);setTIn("")}}
+                if(e.key==="ArrowUp"){e.preventDefault();if(tHistIdx<tHistory.length-1){const ni=tHistIdx+1;setTHistIdx(ni);setTIn(tHistory[tHistory.length-1-ni])}}
+                if(e.key==="ArrowDown"){e.preventDefault();if(tHistIdx>0){const ni=tHistIdx-1;setTHistIdx(ni);setTIn(tHistory[tHistory.length-1-ni])}else{setTHistIdx(-1);setTIn("")}}
                 if(e.key==="Enter"&&tIn.trim()){
-                  var cmd=tIn.trim();setTIn("");setTHistory(function(p){return p.concat([cmd])});setTHistIdx(-1);
+                  const cmd=tIn.trim();setTIn("");setTHistory(function(p){return p.concat([cmd])});setTHistIdx(-1);
                   setTLines(function(p){return p.concat([{t:"cmd",x:cwd+"$ "+cmd}])});
                   if(cmd==="clear"||cmd==="cls"){setTLines([]);return}
-                  var c=aliases[cmd]||cmd;
+                  const c=aliases[cmd]||cmd;
                   if(c.startsWith("download ")){
-                    var fn = c.slice(9).trim();
-                    var path = cwd === "/" ? "/" + fn : cwd + "/" + fn;
+                    const fn = c.slice(9).trim();
+                    const path = cwd === "/" ? "/" + fn : cwd + "/" + fn;
                     if(fs[path] && fs[path].t === "f"){
-                      var blob = new Blob([fs[path].c], {type: "text/plain"});
-                      var url = URL.createObjectURL(blob);
-                      var a = document.createElement("a");
+                      const blob = new Blob([fs[path].c], {type: "text/plain"});
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
                       a.href = url;
                       a.download = fn;
                       a.click();
@@ -4122,9 +4240,9 @@ function AppInner({ user }: { user: any }) {
                     }
                     return;
                   }
-                  if(c.startsWith("cd ")){var nd=c.slice(3).trim();if(nd===".."){setCwd("/root")}else{setCwd(cwd==="/"?"/"+nd:cwd+"/"+nd)};return}
+                  if(c.startsWith("cd ")){const nd=c.slice(3).trim();if(nd===".."){setCwd("/root")}else{setCwd(cwd==="/"?"/"+nd:cwd+"/"+nd)};return}
                   if(c==="ls"||c==="ls -la"||c==="ls -a"){
-                    var ch=fs[cwd]?fs[cwd].ch:[];
+                    const ch=fs[cwd]?fs[cwd].ch:[];
                     setTLines(function(p){return p.concat([{t:"out",x:ch.join("  ")}])});return
                   }
                   setTBusy(true);
@@ -4161,7 +4279,7 @@ function AppInner({ user }: { user: any }) {
               <div className="gp" style={{borderColor:"rgba(255,51,102,.15)", display: "flex", flexDirection: "column"}}>
                 <div style={{fontSize:8,color:"#9ca3af",marginBottom:6,textTransform:"uppercase"}}>Threat Map</div>
                 <div style={{flex: 1}}>
-                  <ThreatMap3D />
+                  <Suspense fallback={<Canvas3DFallback />}><ThreatMap3D /></Suspense>
                 </div>
                 <div style={{marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4}}>
                   <div style={{background: "rgba(255,51,102,0.1)", padding: 4, borderRadius: 4, textAlign: "center"}}>
@@ -4204,7 +4322,7 @@ function AppInner({ user }: { user: any }) {
                     )}
                   </div>
                 )})}
-                <GanttChart3D tasks={tasks} />
+                <Suspense fallback={<Canvas3DFallback />}><GanttChart3D tasks={tasks} /></Suspense>
               </div>
               <div className="gp">
                 <div style={{fontSize:8,color:"#9ca3af",marginBottom:6,textTransform:"uppercase"}}>System Pipeline</div>
@@ -4218,7 +4336,7 @@ function AppInner({ user }: { user: any }) {
               </div>
               <div className="gp">
                 <div style={{fontSize:8,color:"#9ca3af",marginBottom:6,textTransform:"uppercase"}}>Memory Usage</div>
-                <div style={{height:120}}><BarChart3D data={mHist.slice(-10)} dataKey="ram" color="#d946ef" /></div>
+                <div style={{height:120}}><Suspense fallback={<Canvas3DFallback />}><BarChart3D data={mHist.slice(-10)} dataKey="ram" color="#d946ef" /></Suspense></div>
               </div>
             </div>
           </div>)}

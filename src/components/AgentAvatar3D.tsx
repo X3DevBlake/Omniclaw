@@ -16,7 +16,8 @@ function AvatarMesh({ emotion, color, speaking }: { emotion: string, color: stri
         meshRef.current.scale.set(scale, scale, scale);
       } else {
         const idleScale = 1 + Math.sin(state.clock.elapsedTime * 2) * 0.03;
-        meshRef.current.scale.lerp(new THREE.Vector3(idleScale, idleScale, idleScale), 0.1);
+        const targetScale = new THREE.Vector3(idleScale, idleScale, idleScale);
+        meshRef.current.scale.lerp(targetScale, 0.1);
       }
     }
   });
