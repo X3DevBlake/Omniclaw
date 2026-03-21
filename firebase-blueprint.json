@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "AgentState": {
+      "title": "AgentState",
+      "description": "Represents an AI agent in the system",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "status": { "type": "string" },
+        "statusReason": { "type": "string" },
+        "emotion": { "type": "string" },
+        "speaking": { "type": "boolean" },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string" },
+              "msg": { "type": "string" },
+              "ts": { "type": "string" }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "skills": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "memories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fact": { "type": "string" },
+              "ts": { "type": "string" }
+            }
+          }
+        },
+        "permissions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "autoStart": { "type": "boolean" },
+        "verboseLogging": { "type": "boolean" },
+        "startupCommands": { "type": "string" },
+        "disabled": { "type": "boolean" },
+        "userId": { "type": "string" }
+      },
+      "required": ["id", "name", "role", "status", "userId"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A chat message between the user and an agent",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "text": { "type": "string" },
+        "ts": { "type": "string" },
+        "isOmni": { "type": "boolean" },
+        "userId": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "status": { "type": "string" },
+        "reactions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "replies": {
+          "type": "array",
+          "items": { "type": "object" }
+        }
+      },
+      "required": ["id", "from", "to", "text", "ts", "userId"]
+    },
+    "CallRecord": {
+      "title": "CallRecord",
+      "description": "A record of a call with an agent",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "agentId": { "type": "string" },
+        "type": { "type": "string" },
+        "duration": { "type": "string" },
+        "ts": { "type": "string" },
+        "userId": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "endTime": { "type": "number" },
+        "startTime": { "type": "number" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "agentId", "type", "ts", "userId"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/agents/{agentId}": {
+      "schema": "AgentState",
+      "description": "Agents belonging to a user"
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Messages belonging to a user"
+    },
+    "/users/{userId}/calls/{callId}": {
+      "schema": "CallRecord",
+      "description": "Call history for a user"
+    }
+  }
+}

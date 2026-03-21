@@ -1,0 +1,158 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users/{userId}/agents
+    // Document ID: agentId
+    // Fields:
+    //   - id: string
+    //   - name: string
+    //   - role: string
+    //   - status: string
+    //   - statusReason: string (optional)
+    //   - emotion: string (optional)
+    //   - speaking: boolean (optional)
+    //   - history: list (optional)
+    //   - userId: string
+    //
+    // Collection: users/{userId}/messages
+    // Document ID: messageId
+    // Fields:
+    //   - id: string
+    //   - from: string
+    //   - to: string
+    //   - text: string
+    //   - ts: string
+    //   - isOmni: boolean (optional)
+    //   - userId: string
+    //   - timestamp: number (optional)
+    //
+    // Collection: users/{userId}/calls
+    // Document ID: callId
+    // Fields:
+    //   - id: string
+    //   - agentId: string
+    //   - type: string
+    //   - duration: string (optional)
+    //   - ts: string
+    //   - userId: string
+    //   - timestamp: number (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('userId' in request.resource.data) || request.resource.data.userId == resource.data.userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidAgent(data) {
+      return hasRequiredFields(['id', 'name', 'role', 'status', 'userId']) &&
+             validStringLength('id', 1, 100) &&
+             validStringLength('name', 1, 100) &&
+             validStringLength('role', 1, 100) &&
+             validStringLength('status', 1, 50) &&
+             isValidOptionalString('statusReason', 0, 200) &&
+             isValidOptionalString('emotion', 0, 50) &&
+             (!( 'speaking' in data ) || data.speaking is bool) &&
+             (!( 'history' in data ) || data.history is list) &&
+             (!( 'tools' in data ) || data.tools is list) &&
+             (!( 'skills' in data ) || data.skills is list) &&
+             (!( 'memories' in data ) || data.memories is list) &&
+             (!( 'permissions' in data ) || data.permissions is list) &&
+             (!( 'autoStart' in data ) || data.autoStart is bool) &&
+             (!( 'verboseLogging' in data ) || data.verboseLogging is bool) &&
+             isValidOptionalString('startupCommands', 0, 5000) &&
+             (!( 'disabled' in data ) || data.disabled is bool) &&
+             data.userId == request.auth.uid;
+    }
+
+    function isValidMessage(data) {
+      return hasRequiredFields(['id', 'from', 'to', 'text', 'ts', 'userId']) &&
+             validStringLength('id', 1, 100) &&
+             validStringLength('from', 1, 100) &&
+             validStringLength('to', 1, 100) &&
+             validStringLength('text', 0, 5000) &&
+             validStringLength('ts', 1, 50) &&
+             (!( 'isOmni' in data ) || data.isOmni is bool) &&
+             (!( 'timestamp' in data ) || data.timestamp is number) &&
+             (!( 'status' in data ) || data.status is string) &&
+             (!( 'reactions' in data ) || data.reactions is list) &&
+             (!( 'replies' in data ) || data.replies is list) &&
+             data.userId == request.auth.uid;
+    }
+
+    function isValidCallRecord(data) {
+      return hasRequiredFields(['id', 'agentId', 'type', 'ts', 'userId']) &&
+             validStringLength('id', 1, 100) &&
+             validStringLength('agentId', 1, 100) &&
+             validStringLength('type', 1, 50) &&
+             validStringLength('ts', 1, 50) &&
+             isValidOptionalString('duration', 0, 50) &&
+             (!( 'timestamp' in data ) || data.timestamp is number) &&
+             (!( 'endTime' in data ) || data.endTime is number) &&
+             (!( 'status' in data ) || data.status is string) &&
+             (!( 'startTime' in data ) || data.startTime is number) &&
+             data.userId == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId);
+
+      match /agents/{agentId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidAgent(request.resource.data) && uidUnchanged();
+        allow update: if isOwner(userId) && isValidAgent(request.resource.data) && uidNotModified();
+        allow delete: if isOwner(userId);
+      }
+
+      match /messages/{messageId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMessage(request.resource.data) && uidUnchanged();
+        allow update: if isOwner(userId) && isValidMessage(request.resource.data) && uidNotModified();
+        allow delete: if isOwner(userId);
+      }
+
+      match /calls/{callId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidCallRecord(request.resource.data) && uidUnchanged();
+        allow update: if isOwner(userId) && isValidCallRecord(request.resource.data) && uidNotModified();
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

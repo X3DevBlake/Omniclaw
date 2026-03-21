@@ -1,274 +1,242 @@
 import { useState, useRef, useEffect, useCallback, useReducer } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import * as THREE from "three";
-import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { GoogleGenAI } from "@google/genai";
-import {
+import NeuralSync3D from "./components/NeuralSync3D";
+import ThreatMap3D from "./components/ThreatMap3D";
+import FourDWhiteboard3D from "./components/FourDWhiteboard3D";
+import GanttChart3D from "./components/GanttChart3D";
+import AreaChart3D from "./components/AreaChart3D";
+import BarChart3D from "./components/BarChart3D";
+
+const LucideIcons = new Proxy({}, {
+  get: (target, prop: string) => (props: any) => <Icon4D type={prop} {...props} />
+}) as any;
+
+const {
   CheckCircle2, AlertTriangle, Info, X, Search, Trash2, Plus, Terminal, Shield, Check,
   Database, Download, Cpu, Globe, Eye, Radio, Send, Zap, Command, Layers,
   Play, Save, Loader2, File, Folder, Code, Rocket, Settings, FileCode, Wrench,
   Image, Music, Video, FileText, BookOpen, HardDrive, Upload, MessageCircle,
   Link2, RefreshCw, Lock, ExternalLink, Menu, ChevronRight, Activity, Bell, Copy,
-  MicOff, PhoneOff, VideoOff, Mic, Power, RotateCcw, UserCog, History, Clock, AlertCircle, ArrowRight, Smile, Reply, User, MessageSquare
-} from "lucide-react";
+  MicOff, PhoneOff, VideoOff, Mic, Power, RotateCcw, UserCog, History, Clock, AlertCircle, ArrowRight, Smile, Reply, User, MessageSquare, Monitor, Edit3, Share2, Fingerprint
+} = LucideIcons;
 
-/* ═══ GANTT CHART COMPONENT ═══ */
-function GanttChart({ tasks }: { tasks: any[] }) {
-  const chartWidth = 300;
-  const chartHeight = Math.max(100, tasks.length * 25 + 20);
-  const timeScale = 20; // pixels per duration unit
+import { create } from "zustand";
+import { auth, db, googleProvider, signInWithPopup, signOut, onAuthStateChanged, collection, doc, setDoc, getDoc, getDocs, onSnapshot, query, orderBy, deleteDoc, updateDoc, handleFirestoreError, OperationType } from './firebase';
+import React, { Component } from "react";
+import MainBackground3D from "./components/MainBackground3D";
+import AgentAvatar3D from "./components/AgentAvatar3D";
+import NeuralEvolution3D from "./components/NeuralEvolution3D";
 
-  // Identify critical path (tasks with most dependents or on longest chain)
-  const dependentCounts: Record<string, number> = {};
-  tasks.forEach(t => {
-    (t.dependencies || []).forEach((depId: string) => {
-      dependentCounts[depId] = (dependentCounts[depId] || 0) + 1;
-    });
-  });
+class ErrorBoundary extends Component<any, { hasError: boolean, error: any }> {
+  constructor(props: any) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
 
-  return (
-    <div style={{ background: "rgba(0,0,0,0.2)", borderRadius: 8, padding: 8, marginTop: 10, border: "1px solid rgba(0,255,255,0.1)" }}>
-      <div style={{ fontSize: 8, color: "#9ca3af", marginBottom: 8, textTransform: "uppercase", display: "flex", justifyContent: "space-between" }}>
-        <span>Timeline / Gantt View</span>
-        <span style={{ color: "#ef4444", fontSize: 7 }}>Critical Path Highlighted</span>
-      </div>
-      <div style={{ overflowX: "auto" }}>
-        <svg width={chartWidth} height={chartHeight} style={{ overflow: "visible" }}>
-          <defs>
-            <marker id="arrowhead" markerWidth="6" markerHeight="4" refX="5" refY="2" orient="auto">
-              <polygon points="0 0, 6 2, 0 4" fill="rgba(0,255,255,0.4)" />
-            </marker>
-          </defs>
-          {tasks.map((t, i) => {
-            const x = 10;
-            const y = i * 25 + 10;
-            const width = t.duration * timeScale;
-            const isCritical = (dependentCounts[t.id] || 0) > 1;
-            const isBottleneck = (t.dependencies || []).length > 1;
-            
-            return (
-              <g key={t.id}>
-                {/* Draw dependencies */}
-                {(t.dependencies || []).map((depId: string) => {
-                  const depIndex = tasks.findIndex(task => task.id === depId);
-                  if (depIndex !== -1) {
-                    const depY = depIndex * 25 + 10 + 6;
-                    const depX = 10 + (tasks[depIndex].duration * timeScale);
-                    return (
-                      <path 
-                        key={`${t.id}-${depId}`}
-                        d={`M ${depX} ${depY} L ${depX + 5} ${depY} L ${depX + 5} ${y + 6} L ${x} ${y + 6}`}
-                        fill="none"
-                        stroke={isCritical ? "rgba(239,68,68,0.4)" : "rgba(0,255,255,0.2)"}
-                        strokeWidth="0.8"
-                        markerEnd="url(#arrowhead)"
-                      />
-                    );
-                  }
-                  return null;
-                })}
+  static getDerivedStateFromError(error: any) {
+    return { hasError: true, error };
+  }
 
-                <rect 
-                  x={x} 
-                  y={y} 
-                  width={width} 
-                  height={12} 
-                  rx={2} 
-                  fill={isCritical ? "#ef4444" : t.status === "completed" ? "#4ade80" : "#eab308"} 
-                  opacity={0.3}
-                  stroke={isBottleneck ? "#00ffff" : "none"}
-                  strokeWidth={0.5}
-                />
-                <rect 
-                  x={x} 
-                  y={y} 
-                  width={width * (t.progress / 100)} 
-                  height={12} 
-                  rx={2} 
-                  fill={isCritical ? "#ef4444" : t.status === "completed" ? "#4ade80" : "#eab308"} 
-                />
-                <text x={x + width + 5} y={y + 9} fontSize="6" fill={isCritical ? "#ef4444" : "#9ca3af"} fontWeight={isCritical ? "bold" : "normal"}>
-                  {t.title} {isBottleneck ? "⚠️" : ""}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-    </div>
-  );
+  componentDidCatch(error: any, errorInfo: any) {
+    console.error("ErrorBoundary caught an error:", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 20, background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.5)", borderRadius: 12, color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%" }}>
+          <AlertCircle size={32} color="#ef4444" style={{ marginBottom: 10 }} />
+          <h3 style={{ margin: "0 0 10px 0", color: "#ef4444" }}>Component Error</h3>
+          <p style={{ fontSize: 12, color: "#fca5a5", textAlign: "center", margin: 0 }}>{this.state.error?.message || "An unexpected error occurred."}</p>
+          <button onClick={() => this.setState({ hasError: false, error: null })} className="bt" style={{ marginTop: 15, padding: "6px 12px", background: "rgba(239,68,68,0.2)", borderColor: "rgba(239,68,68,0.5)" }}>Retry</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
+
+interface AgentState {
+  id: string;
+  name: string;
+  role: string;
+  status: string;
+  statusReason: string;
+  emotion: string;
+  speaking: boolean;
+  permissions: string[];
+  disabled: boolean;
+  tools: string[];
+  memories: string[];
+  history: { type: string; msg: string; ts: string }[];
+}
+
+interface AgentMessage {
+  id: string;
+  from: string;
+  to: string;
+  text: string;
+  ts: string;
+  status?: string;
+  reactions?: string[];
+  replies?: any[];
+  replyTo?: string;
+}
+
+interface LiveLog {
+  time: string;
+  agent: string;
+  msg: string;
+  type: string;
+}
+
+interface AppStore {
+  agentStates: AgentState[];
+  setAgentStates: (states: AgentState[] | ((prev: AgentState[]) => AgentState[])) => void;
+  agentMessages: AgentMessage[];
+  setAgentMessages: (messages: AgentMessage[] | ((prev: AgentMessage[]) => AgentMessage[])) => void;
+  liveLogs: LiveLog[];
+  setLiveLogs: (logs: LiveLog[] | ((prev: LiveLog[]) => LiveLog[])) => void;
+}
+
+export const useAppStore = create<AppStore>((set) => ({
+  agentStates: [
+    { 
+      id: "omni", 
+      name: "Omni", 
+      role: "System Orchestrator", 
+      status: "idle", 
+      statusReason: "System ready",
+      emotion: "neutral", 
+      speaking: false, 
+      permissions: ["read", "execute", "create", "delete"], 
+      disabled: false,
+      tools: ["fs_explorer", "terminal"],
+      memories: ["User prefers dark mode", "Project is React-based"],
+      history: [
+        { type: "task", msg: "System boot complete", ts: "08:00" },
+        { type: "comm", msg: "Connected to OmniClaw Hub", ts: "08:01" }
+      ]
+    },
+    { 
+      id: "nemo", 
+      name: "Nemo", 
+      role: "Data Analyst", 
+      status: "processing", 
+      statusReason: "Awaiting data stream",
+      emotion: "calm", 
+      speaking: false, 
+      permissions: ["read", "execute"], 
+      disabled: false,
+      tools: ["web_search", "calculator"],
+      memories: ["Last searched for quantum computing"],
+      history: [
+        { type: "task", msg: "Data stream initialized", ts: "08:05" }
+      ]
+    },
+    { 
+      id: "claw", 
+      name: "Claw", 
+      role: "Code Generator", 
+      status: "idle", 
+      statusReason: "Compiler idle",
+      emotion: "thinking", 
+      speaking: false, 
+      permissions: ["read", "execute"], 
+      disabled: false,
+      tools: ["fs_explorer", "linter"],
+      memories: ["Fixed bug in App.tsx"],
+      history: [
+        { type: "task", msg: "Compiler ready", ts: "08:10" }
+      ]
+    }
+  ],
+  setAgentStates: (states) => set((state) => ({ agentStates: typeof states === 'function' ? states(state.agentStates) : states })),
+  agentMessages: [
+    { id: "m1", from: "Nemo", to: "Omni", text: "Initializing neural sync protocol.", ts: "13:40", status: "acknowledged", reactions: ["🚀", "✅"], replies: [] },
+    { id: "m2", from: "Omni", to: "Nemo", text: "Sync confirmed. Awaiting task allocation.", ts: "13:41", status: "acknowledged", reactions: ["🤖"], replies: [] },
+    { id: "m3", from: "Claw", to: "Nemo", text: "Resource pools at 85% capacity.", ts: "13:42", status: "delivered", reactions: ["🔥"], replies: [] }
+  ],
+  setAgentMessages: (messages) => set((state) => ({ agentMessages: typeof messages === 'function' ? messages(state.agentMessages) : messages })),
+  liveLogs: [
+    { time: "14:10:01", agent: "Nemo", msg: "Allocating sub-tasks to Claw...", type: "info" },
+    { time: "14:10:05", agent: "Omni", msg: "Refining code generation parameters.", type: "success" },
+    { time: "14:10:12", agent: "Claw", msg: "Executing data analysis on set_A.", type: "info" },
+    { time: "14:10:20", agent: "System", msg: "Network integrity check passed.", type: "success" },
+    { time: "14:10:35", agent: "Nemo", msg: "Agent orchestration in progress.", type: "info" },
+    { time: "14:10:50", agent: "Omni", msg: "Image synthesis request received.", type: "info" },
+    { time: "14:11:05", agent: "Claw", msg: "Compiling neural weights.", type: "success" },
+    { time: "14:11:20", agent: "System", msg: "Memory optimization complete.", type: "info" }
+  ],
+  setLiveLogs: (logs) => set((state) => ({ liveLogs: typeof logs === 'function' ? logs(state.liveLogs) : logs }))
+}));
+
+
+
+
 
 /* ═══ OMNI AVATAR v3 — Living 4D AI Agent ═══ */
 function OmniAvatar(props: any) {
+  return (
+    <ErrorBoundary>
+      <OmniAvatarInner {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function OmniAvatarInner(props: any) {
   var speaking = props.speaking || false;
   var emotion = props.emotion || "neutral";
   var size = props.size || 60;
   var agentName = props.name || "Omni";
   var agentRole = props.role || "AI Core";
-  var uid = useRef("av"+Math.random().toString(36).slice(2,6)).current;
-  var [mouthOpen, setMouthOpen] = useState(0);
-  var [eyeBlink, setEyeBlink] = useState(false);
-  var [bodyTilt, setBodyTilt] = useState(0);
-  var [breathPhase, setBreathPhase] = useState(0);
-  var [pupilX, setPupilX] = useState(0);
-  var [pupilY, setPupilY] = useState(0);
-  var [idleGesture, setIdleGesture] = useState(0);
-  var [thirdLid, setThirdLid] = useState(0);
-  var [particlePhase, setParticlePhase] = useState(0);
-
-  var emoColors: any = {
-    neutral:{eye:"#ff0088",glow:"#ff008840",mouth:"rgba(255,0,136,0.3)"},
-    happy:{eye:"#4ade80",glow:"#4ade8040",mouth:"rgba(74,222,128,0.5)"},
-    thinking:{eye:"#a78bfa",glow:"#a78bfa40",mouth:"rgba(167,139,250,0.3)"},
-    surprised:{eye:"#f59e0b",glow:"#f59e0b40",mouth:"rgba(245,158,11,0.5)"},
-    concerned:{eye:"#f43f5e",glow:"#f43f5e40",mouth:"rgba(244,63,94,0.3)"},
-    proud:{eye:"#00ffff",glow:"#00ffff40",mouth:"rgba(0,255,255,0.4)"},
-    curious:{eye:"#22d3ee",glow:"#22d3ee40",mouth:"rgba(34,211,238,0.4)"},
-    sad:{eye:"#60a5fa",glow:"#60a5fa40",mouth:"rgba(96,165,250,0.3)"},
-    angry:{eye:"#ef4444",glow:"#ef444440",mouth:"rgba(239,68,68,0.5)"},
-    calm:{eye:"#34d399",glow:"#34d39940",mouth:"rgba(52,211,153,0.3)"},
-    excited:{eye:"#fbbf24",glow:"#fbbf2440",mouth:"rgba(251,191,36,0.5)"},
-    serious:{eye:"#475569",glow:"#47556940",mouth:"rgba(71,85,105,0.3)"},
-    mysterious:{eye:"#7e22ce",glow:"#7e22ce40",mouth:"rgba(126,34,206,0.4)"},
-    dreamy:{eye:"#f472b6",glow:"#f472b640",mouth:"rgba(244,114,182,0.3)"},
-    glitch:{eye:"#00ffcc",glow:"#00ffcc40",mouth:"rgba(0,255,204,0.5)"}
-  };
   var minimal = props.minimal || false;
-  var ec = emoColors[emotion] || emoColors.neutral;
-  var speakColor = speaking ? "#00ffff" : ec.eye;
+  var status = props.status || "active";
+  var statusReason = props.statusReason || "";
 
-  useEffect(function(){
-    if(!speaking){setMouthOpen(0);return}
-    var iv=setInterval(function(){
-      setMouthOpen(Math.random()*0.8+0.2);
-      setBodyTilt(Math.sin(Date.now()/300)*10); // More fluid tilt
-    },60); // Faster update for fluidity
-    return function(){clearInterval(iv)}
-  },[speaking]);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isClicked, setIsClicked] = useState(false);
 
-  useEffect(function(){
-    var iv=setInterval(function(){setBreathPhase(function(p){return(p+0.012)%1})},30); // Slower, smoother breath
-    return function(){clearInterval(iv)}
-  },[]);
+  const handleClick = () => {
+    setIsClicked(true);
+    setTimeout(() => setIsClicked(false), 300);
+    if (props.onClick) props.onClick();
+  };
 
-  useEffect(function(){
-    var iv=setInterval(function(){
-      if(Math.random()>0.85){
-        setThirdLid(1);setTimeout(function(){setThirdLid(0)},250)
-      }else{
-        setEyeBlink(true);setTimeout(function(){setEyeBlink(false)},80+(Math.random()*120))
-      }
-    },1800+Math.random()*3500); // More frequent blinking
-    return function(){clearInterval(iv)}
-  },[]);
-
-  useEffect(function(){
-    if(speaking){setIdleGesture(0);return}
-    var iv=setInterval(function(){
-      var g=Math.floor(Math.random()*7); // More gestures
-      setIdleGesture(g);
-      setTimeout(function(){setIdleGesture(0)},1200)
-    },2500+Math.random()*4000);
-    return function(){clearInterval(iv)}
-  },[speaking]);
-
-  useEffect(function(){
-    var iv=setInterval(function(){
-      if(speaking){
-        setPupilX(Math.sin(Date.now()/400)*0.15);
-        setPupilY(Math.cos(Date.now()/500)*0.1);
-      } else {
-        setPupilX((Math.random()-0.5)*0.6);
-        setPupilY((Math.random()-0.5)*0.5);
-      }
-    },speaking?150:1000+Math.random()*1500); // Responsive pupils
-    return function(){clearInterval(iv)}
-  },[speaking]);
-
-  useEffect(function(){
-    var iv=setInterval(function(){setParticlePhase(function(p){return p+1})},50);
-    return function(){clearInterval(iv)}
-  },[]);
-
-  var gestureTransform = idleGesture===1?"translateY(-4px)":idleGesture===2?"rotate(12deg)":idleGesture===3?"rotate(-10deg)":idleGesture===4?"scale(1.08)":idleGesture===5?"translateX(6px)":idleGesture===6?"rotateX(15deg)":"";
-  var breathScale = 1+Math.sin(breathPhase*Math.PI*2)*0.025;
-  var s=size;
-  var mouthW = emotion==="happy"?s*0.28:emotion==="surprised"?s*0.18:emotion==="thinking"?s*0.15:s*0.22;
-  var mouthH = speaking?(s*0.06+mouthOpen*s*0.18):emotion==="happy"?s*0.06:emotion==="surprised"?s*0.12:emotion==="concerned"?s*0.04:s*0.04;
-  var mouthRadius = emotion==="surprised"?"50%":emotion==="happy"?"0 0 12px 12px":"12px";
-
-  return(
-    <div style={{
-      width: minimal ? s * 1.2 : s * 1.6, 
-      height: minimal ? s * 1.2 : s * 1.9, 
-      perspective: s * 5, 
-      display: "inline-flex", 
-      flexDirection: "column",
-      alignItems: "center", 
-      justifyContent: "center", 
-      flexShrink: 0,
-      position: "relative",
-      borderRadius: minimal ? "50%" : 20,
-      overflow: "hidden",
-      background: minimal ? "transparent" : "linear-gradient(180deg, #050510 0%, #0f172a 100%)",
-      boxShadow: minimal ? "none" : "0 15px 50px rgba(0,0,0,0.7)",
-      border: minimal ? "none" : "1px solid rgba(0,255,204,0.25)",
-      transition: "all 0.4s cubic-bezier(0.4, 0, 0.2, 1)"
-    }}>
-      {/* FaceTime Background Effect */}
-      {!minimal && <div style={{
-        position: "absolute",
-        inset: 0,
-        background: `radial-gradient(circle at 50% 50%, ${ec.glow} 0%, transparent 80%)`,
-        filter: "blur(40px)",
-        opacity: speaking ? 0.7 : 0.4,
-        zIndex: 1,
-        transition: "opacity 0.5s ease"
-      }} />}
-
-      <style>{`
-        @keyframes avS_${uid}{0%{transform:rotateY(0) rotateX(5deg)}50%{transform:rotateY(180deg) rotateX(-5deg)}100%{transform:rotateY(360deg) rotateX(5deg)}}
-        @keyframes avF_${uid}{0%,100%{transform:translateY(0)}50%{transform:translateY(-${speaking?"2":"4"}px)}}
-        @keyframes avG_${uid}{0%,100%{box-shadow:0 0 ${s*0.2}px ${ec.glow}}50%{box-shadow:0 0 ${s*0.35}px ${ec.glow}}}
-        @keyframes glitch_${uid}{0%{transform:translate(0)}20%{transform:translate(-2px, 1px)}40%{transform:translate(2px, -1px)}60%{transform:translate(-1px, 2px)}80%{transform:translate(1px, -2px)}100%{transform:translate(0)}}
-      `}</style>
-
-      <div style={{position:"relative",width:s*0.95,height:s*0.95,animation:`avF_${uid} ${speaking?"1.2":"2.5"}s ease-in-out infinite, ${emotion==="thinking" ? `glitch_${uid} 0.2s infinite` : "none"}`,transform:`rotate(${bodyTilt}deg) scale(${breathScale}) ${gestureTransform}`,transition:"transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)", zIndex: 10}}>
-
-        <div style={{position:"absolute",inset:-s*0.06,borderRadius:"50%",border:`1px solid ${speakColor}40`,animation:`avS_${uid} ${speaking?"1.5":"4"}s linear infinite`,transformStyle:"preserve-3d"}}>
-          {[0,45,90,135,180,225,270,315].map(function(ang,i){
-            var pOff=(particlePhase*2.5+i*45)%360;
-            return <div key={i} style={{position:"absolute",width:s*0.07+Math.sin(pOff*0.017)*s*0.025,height:s*0.07+Math.sin(pOff*0.017)*s*0.025,top:"50%",left:"50%",marginLeft:-s*0.035,marginTop:-s*0.035,borderRadius:"50%",background:speakColor+(speaking?"80":"30"),transform:`rotateY(${ang}deg) translateZ(${s*0.38}px)`,boxShadow:`0 0 ${speaking?10:4}px ${speakColor}40`,transition:"background 0.4s"}}/>
-          })}
-        </div>
-        <div style={{position:"absolute",inset:s*0.12,borderRadius:"50%",border:`1px solid ${ec.eye}30`,animation:`avS_${uid} ${speaking?"1":"3"}s linear infinite reverse`,transformStyle:"preserve-3d"}}>
-          {[0,72,144,216,288].map(function(ang,i){
-            return <div key={i} style={{position:"absolute",width:s*0.06,height:s*0.06,top:"50%",left:"50%",marginLeft:-s*0.03,marginTop:-s*0.03,borderRadius:"50%",background:ec.eye+(speaking?"60":"25"),transform:`rotateX(${ang+particlePhase*1.5}deg) translateZ(${s*0.22}px)`}}/>
-          })}
-        </div>
-        <div style={{position:"absolute",inset:s*0.2,borderRadius:"50%",background:`radial-gradient(circle at ${50+pupilX*25}% ${45+pupilY*20}%,rgba(255,255,255,0.05) 0%,rgba(0,0,0,0.6) 90%)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",animation:`avG_${uid} 1.8s ease-in-out infinite`,transition:"background 0.4s"}}>
-          {(emotion==="concerned"||emotion==="thinking")&&<div style={{display:"flex",gap:s*0.1,marginBottom:s*0.02}}>
-            <div style={{width:s*0.12,height:3,background:ec.eye+"80",borderRadius:3,transform:emotion==="concerned"?"rotate(20deg)":"rotate(-8deg)",transition:"transform 0.4s"}}/>
-            <div style={{width:s*0.12,height:3,background:ec.eye+"80",borderRadius:3,transform:emotion==="concerned"?"rotate(-20deg)":"rotate(8deg)",transition:"transform 0.4s"}}/>
-          </div>}
-          <div style={{display:"flex",gap:s*0.12,marginBottom:s*0.04}}>
-            {[0,1].map(function(eye){
-              var eyeH=eyeBlink?s*0.015:emotion==="surprised"?s*0.18:emotion==="happy"?s*0.1:s*0.15;
-              return(
-                <div key={eye} style={{width:s*0.16,height:eyeH,borderRadius:emotion==="happy"?"50% 50% 35% 35%":"50%",background:`radial-gradient(circle at ${50+pupilX*35}% ${50+pupilY*30}%,#000 28%,${speakColor} 29%,${speakColor} 55%,${ec.eye}90 56%,${ec.eye}50 100%)`,transition:"height 0.12s, border-radius 0.25s, background 0.4s",boxShadow:`0 0 ${speaking?12:6}px ${speakColor}70`,position:"relative",overflow:"hidden"}}>
-                  {!eyeBlink&&<div style={{position:"absolute",width:s*0.05,height:s*0.05,borderRadius:"50%",background:"rgba(255,255,255,0.9)",top:"15%",left:eye===0?"20%":"50%",transition:"left 0.4s"}}/>}
-                  {!eyeBlink&&<div style={{position:"absolute",width:s*0.025,height:s*0.025,borderRadius:"50%",background:"rgba(255,255,255,0.6)",bottom:"22%",right:eye===0?"50%":"20%"}}/>}
-                  {thirdLid>0&&<div style={{position:"absolute",inset:0,background:`linear-gradient(${eye===0?"90":"270"}deg,${ec.eye}90 0%,transparent ${thirdLid*100}%)`,borderRadius:"inherit",transition:"opacity 0.15s"}}/>}
-                </div>
-              )
-            })}
-          </div>
-          <div style={{width:mouthW,height:mouthH,borderRadius:mouthRadius,background:speaking?"rgba(0,255,255,0.7)":ec.mouth,transition:"height 0.1s, width 0.12s, background 0.3s, border-radius 0.3s",boxShadow:speaking?"0 0 12px rgba(0,255,255,0.5)":`0 0 5px ${ec.eye}30`,position:"relative",overflow:"hidden"}}>
-            {speaking&&mouthOpen>0.35&&<div style={{position:"absolute",inset:"15%",borderRadius:"50%",background:"rgba(0,255,255,0.4)"}}/>}
-          </div>
-        </div>
+  return (
+    <div 
+      className={`relative flex flex-col items-center justify-center ${minimal ? '' : 'p-2 rounded-2xl bg-slate-900/50 border border-white/10 shadow-xl'} transition-transform duration-300`} 
+      style={{ 
+        width: minimal ? size * 1.2 : size * 1.6, 
+        height: minimal ? size * 1.2 : size * 1.9,
+        transform: isClicked ? "scale(0.95)" : isHovered ? "scale(1.05)" : "scale(1)",
+        cursor: "pointer"
+      }}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onClick={handleClick}
+    >
+      <div style={{ width: size, height: size }} className="relative">
+        <AgentAvatar3D emotion={emotion} speaking={speaking} />
       </div>
+      {!minimal && (
+        <div className="mt-3 text-center z-10 transition-opacity duration-300" style={{ opacity: isHovered ? 1 : 0.8 }}>
+          <div className="text-xs font-bold text-white tracking-wider uppercase">{agentName}</div>
+          <div className="text-[10px] text-emerald-400/80 font-mono mt-0.5">{agentRole}</div>
+          {isHovered && statusReason && (
+            <div className="text-[8px] text-cyan-400 mt-1 uppercase tracking-widest animate-pulse">{statusReason}</div>
+          )}
+        </div>
+      )}
+      {minimal && isHovered && !props.disableTooltip && (
+        <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-slate-900/90 border border-white/10 px-2 py-1 rounded text-[10px] z-50 shadow-xl">
+          <div className="font-bold text-white">{agentName}</div>
+          <div className="text-emerald-400/80">{agentRole}</div>
+          <div className="text-cyan-400 text-[8px] mt-0.5">{statusReason || status}</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -285,7 +253,15 @@ var iconCfg: any = {
 
 function Icon4D(props: any) {
   var t = props.type || "omniloop", c = props.color || "#00ffff", s = props.size || 18;
-  var cfg = iconCfg[t] || iconCfg.omniloop;
+  var cfg = iconCfg[t];
+  if (!cfg) {
+    let hash = 0;
+    for (let i = 0; i < t.length; i++) hash = t.charCodeAt(i) + ((hash << 5) - hash);
+    const faces = 3 + Math.abs(hash % 6); // 3 to 8 faces
+    const rounded = Math.abs(hash % 2);
+    const doZ = Math.abs((hash >> 1) % 2);
+    cfg = [faces, rounded, doZ];
+  }
   var uid = useRef("i" + Math.random().toString(36).slice(2,6)).current;
   var spd = t === "omniloop" ? 3 : 4 + Math.random() * 3;
   var faces = cfg[0], rounded = cfg[1], doZ = cfg[2];
@@ -295,7 +271,7 @@ function Icon4D(props: any) {
     ch.push(<div key={i} style={{ position:"absolute", width:fs, height:fs, top:"50%", left:"50%", marginLeft:-fs/2, marginTop:-fs/2, border:"1px solid "+c, borderRadius:rounded?"50%":"1px", opacity:0.7, transform:`rotateY(${ang}deg) translateZ(${s*0.2}px)`, boxShadow:`0 0 ${s/4}px ${c}30` }} />);
   }
   return (
-    <div style={{ width:s, height:s, perspective:s*3, display:"inline-flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+    <div className={props.className} style={{ width:s, height:s, perspective:s*3, display:"inline-flex", alignItems:"center", justifyContent:"center", flexShrink:0, ...props.style }}>
       <style>{`@keyframes r_${uid}{from{transform:rotateX(0deg) rotateY(0deg)${doZ?" rotateZ(0deg)":""}}to{transform:rotateX(360deg) rotateY(360deg)${doZ?" rotateZ(360deg)":""}}}`}</style>
       <div style={{ width:s*0.7, height:s*0.7, position:"relative", transformStyle:"preserve-3d", animation:`r_${uid} ${spd}s linear infinite` }}>{ch}</div>
     </div>
@@ -303,7 +279,38 @@ function Icon4D(props: any) {
 }
 
 /* ═══ FACETIME AVATAR — Digital Transmission Version ═══ */
+function CallControlButton({ onClick, enabled, iconOn: IconOn, iconOff: IconOff, colorOn = "#fff", colorOff = "#ef4444", bgOn = "rgba(255,255,255,0.12)", bgOff = "rgba(239,68,68,0.25)", size = 28, iconSize = 14, style = {}, isEndCall = false }: any) {
+  if (isEndCall) {
+    return (
+      <button 
+        onClick={onClick}
+        className="bt"
+        style={{ width: size, height: size, borderRadius: "50%", background: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 20px rgba(239,68,68,0.5)", cursor: "pointer", transition: "transform 0.2s", border: "none", ...style }}
+      >
+        <IconOff size={iconSize} color="#fff" />
+      </button>
+    );
+  }
+  return (
+    <button 
+      onClick={onClick}
+      className="bt"
+      style={{ width: size, height: size, borderRadius: "50%", background: enabled ? bgOn : bgOff, display: "flex", alignItems: "center", justifyContent: "center", border: `1px solid ${enabled ? "rgba(255,255,255,0.25)" : "rgba(239,68,68,0.5)"}`, cursor: "pointer", transition: "all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)", ...style }}
+    >
+      {enabled ? <IconOn size={iconSize} color={colorOn} /> : <IconOff size={iconSize} color={colorOff} />}
+    </button>
+  );
+}
+
 function FaceTimeAvatar(props: any) {
+  return (
+    <ErrorBoundary>
+      <FaceTimeAvatarInner {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function FaceTimeAvatarInner(props: any) {
   var s = props.size || 80;
   var uid = useRef("ft"+Math.random().toString(36).slice(2,6)).current;
   var agentName = props.name || "Omni";
@@ -311,6 +318,15 @@ function FaceTimeAvatar(props: any) {
   var speaking = props.speaking || false;
   
   var [internalStream, setInternalStream] = useState<MediaStream | null>(null);
+
+  const [isHovered, setIsHovered] = useState(false);
+  const [isClicked, setIsClicked] = useState(false);
+
+  const handleClick = () => {
+    setIsClicked(true);
+    setTimeout(() => setIsClicked(false), 300);
+    if (props.onClick) props.onClick();
+  };
 
   useEffect(() => {
     if (props.cameraEnabled && !props.localStream && !internalStream) {
@@ -331,7 +347,11 @@ function FaceTimeAvatar(props: any) {
   var activeStream = props.localStream || internalStream;
 
   return (
-    <div style={{ 
+    <div 
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onClick={handleClick}
+      style={{ 
       position: "relative", 
       width: "100%", 
       height: "100%", 
@@ -339,40 +359,44 @@ function FaceTimeAvatar(props: any) {
       flexDirection: "column",
       alignItems: "center", 
       justifyContent: "center", 
-      overflow: "hidden", 
       opacity: props.disabled ? 0.3 : 1, 
       filter: props.disabled ? "grayscale(1)" : "none",
       borderRadius: 20,
       background: "linear-gradient(180deg, #050510 0%, #0f172a 100%)",
-      boxShadow: "0 15px 50px rgba(0,0,0,0.7)",
-      border: "1px solid rgba(0,255,204,0.25)",
-      transition: "all 0.4s cubic-bezier(0.4, 0, 0.2, 1)"
+      boxShadow: isHovered ? "0 20px 60px rgba(0,255,204,0.2)" : "0 15px 50px rgba(0,0,0,0.7)",
+      border: `1px solid ${isHovered ? "rgba(0,255,204,0.5)" : "rgba(0,255,204,0.25)"}`,
+      transform: isClicked ? "scale(0.98)" : isHovered ? "scale(1.02)" : "scale(1)",
+      transition: "all 0.4s cubic-bezier(0.4, 0, 0.2, 1)",
+      cursor: "pointer"
     }}>
-      <style>{`
-        @keyframes scanline_${uid} { 0% { transform: translateY(-100%); } 100% { transform: translateY(100%); } }
-        @keyframes flicker_${uid} { 0%, 100% { opacity: 1; } 50% { opacity: 0.92; } 90% { opacity: 0.98; } }
-        @keyframes pulse_border_${uid} { 0%, 100% { border-color: rgba(0,255,204,0.25); } 50% { border-color: rgba(0,255,204,0.6); } }
-      `}</style>
-      
-      {/* FaceTime HUD */}
+      <div style={{ position: "absolute", inset: 0, borderRadius: 20, overflow: "hidden" }}>
+        <style>{`
+          @keyframes scanline_${uid} { 0% { transform: translateY(-100%); } 100% { transform: translateY(100%); } }
+          @keyframes flicker_${uid} { 0%, 100% { opacity: 1; } 50% { opacity: 0.92; } 90% { opacity: 0.98; } }
+          @keyframes pulse_border_${uid} { 0%, 100% { border-color: rgba(0,255,204,0.25); } 50% { border-color: rgba(0,255,204,0.6); } }
+        `}</style>
+        
+        {/* FaceTime HUD */}
       {!props.disabled && !props.minimal && (
         <div style={{ position: "absolute", top: 10, left: 12, display: "flex", alignItems: "center", gap: 6, zIndex: 20 }}>
           <div style={{ width: 8, height: 8, borderRadius: "50%", background: speaking ? "#00ffcc" : props.typing ? "#ffd700" : "#4b5563", boxShadow: speaking ? "0 0 12px #00ffcc" : props.typing ? "0 0 12px #ffd700" : "none", animation: (speaking || props.typing) ? "pulse 1s infinite" : "none", transition: "background 0.3s" }} />
-          <span style={{ fontSize: 8, color: props.typing ? "#ffd700" : "#00ffcc", textTransform: "uppercase", letterSpacing: 1.5, fontWeight: "900", textShadow: `0 0 8px ${props.typing ? "rgba(255,215,0,0.6)" : "rgba(0,255,204,0.6)"}` }}>{agentName} {props.typing ? "TYPING..." : "LIVE"}</span>
+          <span style={{ fontSize: 8, color: props.typing ? "#ffd700" : "#00ffcc", textTransform: "uppercase", letterSpacing: 1.5, fontWeight: "900", textShadow: `0 0 8px ${props.typing ? "rgba(255,215,0,0.6)" : "rgba(0,255,204,0.6)"}` }}>
+            {agentName} {props.typing ? "TYPING..." : (props.statusReason ? props.statusReason.toUpperCase() : "LIVE")}
+          </span>
         </div>
       )}
 
       {!props.disabled && !props.minimal && (
         <div style={{ position: "absolute", top: 10, right: 12, zIndex: 20, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
           <div 
-            title={props.nemoStatus === "active" ? "NemoClaw is currently processing..." : props.nemoStatus === "error" ? "NemoClaw connection error" : "NemoClaw Connected"}
+            title={props.omniStatus === "active" ? "OmniClaw is currently processing..." : props.omniStatus === "error" ? "OmniClaw connection error" : "OmniClaw Connected"}
             style={{ 
               fontSize: 7, 
-              color: props.nemoStatus === "error" ? "#ff3366" : props.nemoStatus === "active" ? "#ffd700" : "#00ffff", 
-              background: props.nemoStatus === "error" ? "rgba(255,51,102,0.15)" : "rgba(0,255,255,0.15)", 
+              color: props.omniStatus === "error" ? "#ff3366" : props.omniStatus === "active" ? "#ffd700" : "#00ffff", 
+              background: props.omniStatus === "error" ? "rgba(255,51,102,0.15)" : "rgba(0,255,255,0.15)", 
               padding: "3px 6px", 
               borderRadius: 4, 
-              border: `1px solid ${props.nemoStatus === "error" ? "rgba(255,51,102,0.4)" : "rgba(0,255,255,0.4)"}`, 
+              border: `1px solid ${props.omniStatus === "error" ? "rgba(255,51,102,0.4)" : "rgba(0,255,255,0.4)"}`, 
               fontWeight: "900",
               cursor: "help",
               transition: "all 0.3s"
@@ -380,7 +404,7 @@ function FaceTimeAvatar(props: any) {
           >
             {agentRole}
           </div>
-          <div style={{ fontSize: 6, color: "#64748b", fontWeight: 700 }}>{props.nemoStatus === "active" ? "STREAM_ACTIVE" : "LINK_SECURE"}</div>
+          <div style={{ fontSize: 6, color: "#64748b", fontWeight: 700 }}>{props.omniStatus === "active" ? "STREAM_ACTIVE" : "LINK_SECURE"}</div>
         </div>
       )}
 
@@ -402,7 +426,7 @@ function FaceTimeAvatar(props: any) {
             style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scaleX(-1)" }} 
           />
         ) : (
-          <OmniAvatar {...props} size={s} minimal={true} />
+          <OmniAvatar {...props} size={s} minimal={true} disableTooltip={true} />
         )}
       </div>
 
@@ -421,24 +445,25 @@ function FaceTimeAvatar(props: any) {
       {/* FaceTime Controls */}
       {!props.disabled && !props.minimal && (
         <div style={{ position: "absolute", bottom: 15, display: "flex", gap: 15, zIndex: 20 }}>
-          <div 
-            onClick={props.onToggleMic}
-            style={{ width: 28, height: 28, borderRadius: "50%", background: props.micEnabled ? "rgba(255,255,255,0.12)" : "rgba(239,68,68,0.25)", display: "flex", alignItems: "center", justifyContent: "center", border: `1px solid ${props.micEnabled ? "rgba(255,255,255,0.25)" : "rgba(239,68,68,0.5)"}`, cursor: "pointer", transition: "all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)" }}
-          >
-            {props.micEnabled ? <Mic size={14} color="#fff" /> : <MicOff size={14} color="#ef4444" />}
-          </div>
-          <div 
-            onClick={props.onEndCall}
-            style={{ width: 38, height: 38, borderRadius: "50%", background: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 20px rgba(239,68,68,0.5)", cursor: "pointer", transition: "transform 0.2s" }}
-          >
-            <PhoneOff size={18} color="#fff" />
-          </div>
-          <div 
-            onClick={props.onToggleCamera}
-            style={{ width: 28, height: 28, borderRadius: "50%", background: props.cameraEnabled ? "rgba(255,255,255,0.12)" : "rgba(239,68,68,0.25)", display: "flex", alignItems: "center", justifyContent: "center", border: `1px solid ${props.cameraEnabled ? "rgba(255,255,255,0.25)" : "rgba(239,68,68,0.5)"}`, cursor: "pointer", transition: "all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)" }}
-          >
-            {props.cameraEnabled ? <Video size={14} color="#fff" /> : <VideoOff size={14} color="#ef4444" />}
-          </div>
+          <CallControlButton 
+            onClick={props.onToggleMic} 
+            enabled={props.micEnabled} 
+            iconOn={Mic} 
+            iconOff={MicOff} 
+          />
+          <CallControlButton 
+            onClick={props.onEndCall} 
+            isEndCall={true} 
+            iconOff={PhoneOff} 
+            size={38} 
+            iconSize={18} 
+          />
+          <CallControlButton 
+            onClick={props.onToggleCamera} 
+            enabled={props.cameraEnabled} 
+            iconOn={Video} 
+            iconOff={VideoOff} 
+          />
         </div>
       )}
 
@@ -450,107 +475,63 @@ function FaceTimeAvatar(props: any) {
           ))}
         </div>
       )}
+      </div>
+
+      {props.minimal && isHovered && (
+        <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-slate-900/90 border border-white/10 px-2 py-1 rounded text-[10px] z-50 shadow-xl">
+          <div className="font-bold text-white">{agentName}</div>
+          <div className="text-emerald-400/80">{agentRole}</div>
+          <div className="text-cyan-400 text-[8px] mt-0.5">{props.statusReason || props.omniStatus || "active"}</div>
+        </div>
+      )}
     </div>
   );
 }
 
-function NeuralSync() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    let animationFrameId: number;
-    const nodes: any[] = [];
-    const nodeCount = 15;
-    for (let i = 0; i < nodeCount; i++) {
-      nodes.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        vx: (Math.random() - 0.5) * 0.5,
-        vy: (Math.random() - 0.5) * 0.5,
-        radius: Math.random() * 2 + 1
-      });
-    }
-    const render = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = "rgba(0, 255, 255, 0.15)";
-      ctx.lineWidth = 0.5;
-      for (let i = 0; i < nodes.length; i++) {
-        const n1 = nodes[i];
-        n1.x += n1.vx;
-        n1.y += n1.vy;
-        if (n1.x < 0 || n1.x > canvas.width) n1.vx *= -1;
-        if (n1.y < 0 || n1.y > canvas.height) n1.vy *= -1;
-        ctx.beginPath();
-        ctx.arc(n1.x, n1.y, n1.radius, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(0, 255, 255, 0.5)";
-        ctx.fill();
-        for (let j = i + 1; j < nodes.length; j++) {
-          const n2 = nodes[j];
-          const dist = Math.sqrt((n1.x - n2.x) ** 2 + (n1.y - n2.y) ** 2);
-          if (dist < 80) {
-            ctx.beginPath();
-            ctx.moveTo(n1.x, n1.y);
-            ctx.lineTo(n2.x, n2.y);
-            ctx.stroke();
-          }
-        }
-      }
-      animationFrameId = requestAnimationFrame(render);
-    };
-    render();
-    return () => cancelAnimationFrame(animationFrameId);
-  }, []);
-  return <canvas ref={canvasRef} width={300} height={150} style={{ width: "100%", height: "100%", opacity: 0.6 }} />;
-}
 
-function ThreatMap() {
-  const [pings, setPings] = useState<any[]>([]);
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const newPing = {
-        id: Date.now(),
-        x: Math.random() * 100,
-        y: Math.random() * 100,
-        size: 0,
-        opacity: 1
-      };
-      setPings(prev => [...prev, newPing].slice(-5));
-    }, 3000);
-    return () => clearInterval(interval);
-  }, []);
 
-  return (
-    <div style={{ position: "relative", width: "100%", height: 150, background: "rgba(255,51,102,0.05)", borderRadius: 8, overflow: "hidden", border: "1px solid rgba(255,51,102,0.1)" }}>
-      <div style={{ position: "absolute", inset: 0, opacity: 0.1, backgroundImage: "radial-gradient(circle, #ff3366 1px, transparent 1px)", backgroundSize: "20px 20px" }} />
-      {pings.map(p => (
-        <motion.div
-          key={p.id}
-          initial={{ scale: 0, opacity: 1 }}
-          animate={{ scale: 4, opacity: 0 }}
-          transition={{ duration: 2, ease: "easeOut" }}
-          style={{
-            position: "absolute",
-            left: `${p.x}%`,
-            top: `${p.y}%`,
-            width: 10,
-            height: 10,
-            borderRadius: "50%",
-            border: "1px solid #ff3366",
-            transform: "translate(-50%, -50%)"
-          }}
-        />
-      ))}
-      <div style={{ position: "absolute", bottom: 8, left: 8, fontSize: 7, color: "#ff3366", fontWeight: 900, textTransform: "uppercase", letterSpacing: 1 }}>Global Threat Monitor</div>
-    </div>
-  );
-}
-function CallOverlay({ call, onEnd, onAccept, agentStates, filter, setFilter, showHud, setShowHud, micEnabled, cameraEnabled, onToggleMic, onToggleCamera, localStream }: any) {
+function CallOverlay({ call, onEnd, onAccept, agentStates, filter, setFilter, showHud, setShowHud, micEnabled, cameraEnabled, onToggleMic, onToggleCamera, localStream, agentMessages }: any) {
   const agent = agentStates.find((a: any) => a.id === call?.agentId);
   const [connectionStatus, setConnectionStatus] = useState("Initializing...");
   const [showSummary, setShowSummary] = useState(false);
+  const [callMode, setCallMode] = useState("avatar"); // avatar, screenshare, whiteboard
+  const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
+
+  const toggleScreenShare = async () => {
+    if (callMode === "screenshare") {
+      if (screenStream) {
+        screenStream.getTracks().forEach(t => t.stop());
+        setScreenStream(null);
+      }
+      setCallMode("avatar");
+    } else {
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            displaySurface: "window"
+          }
+        });
+        setScreenStream(stream);
+        setCallMode("screenshare");
+        
+        stream.getVideoTracks()[0].onended = () => {
+          setScreenStream(null);
+          setCallMode("avatar");
+        };
+      } catch (err) {
+        console.error("Error sharing screen:", err);
+        setCallMode("screenshare"); // Fallback to mock if denied
+      }
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (screenStream) {
+        screenStream.getTracks().forEach(t => t.stop());
+      }
+    };
+  }, [screenStream]);
 
   useEffect(() => {
     if (call?.status === "ringing") {
@@ -634,8 +615,52 @@ function CallOverlay({ call, onEnd, onAccept, agentStates, filter, setFilter, sh
       <div style={{ position: "absolute", inset: 0, background: "linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03))", backgroundSize: "100% 2px, 3px 100%", zIndex: 5, pointerEvents: "none" }} />
       
       {/* Main Video View */}
-      <div style={Object.assign({ position: "relative", zIndex: 10, transition: "all 0.5s" }, filters[filter])}>
-        <OmniAvatar size={200} emotion={agent.emotion} speaking={isConnected && agent.speaking} name={agent.name} role={agent.role} />
+      <div style={Object.assign({ position: "relative", zIndex: 10, transition: "all 0.5s", width: callMode !== "avatar" ? "80%" : "auto", height: callMode !== "avatar" ? "70%" : "auto", display: "flex", alignItems: "center", justifyContent: "center" }, filters[filter])}>
+        
+        {callMode === "avatar" && (
+          <OmniAvatar size={200} emotion={agent.emotion} speaking={isConnected && agent.speaking} name={agent.name} role={agent.role} />
+        )}
+
+        {callMode === "screenshare" && (
+          <div style={{ width: "100%", height: "100%", background: "#1e1e1e", borderRadius: 16, border: "1px solid #333", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 50px rgba(0,0,0,0.5)" }}>
+            <div style={{ padding: "8px 16px", background: "#2d2d2d", borderBottom: "1px solid #444", display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ width: 12, height: 12, borderRadius: "50%", background: "#ff5f56" }} />
+              <div style={{ width: 12, height: 12, borderRadius: "50%", background: "#ffbd2e" }} />
+              <div style={{ width: 12, height: 12, borderRadius: "50%", background: "#27c93f" }} />
+              <div style={{ marginLeft: 10, color: "#888", fontSize: 12, fontFamily: "monospace" }}>{screenStream ? "Your Screen" : `${agent.name}'s Screen - VS Code`}</div>
+            </div>
+            {screenStream ? (
+              <video 
+                autoPlay 
+                playsInline 
+                muted 
+                ref={(v) => { if(v && screenStream) v.srcObject = screenStream; }}
+                style={{ width: "100%", height: "100%", objectFit: "contain", background: "#000" }} 
+              />
+            ) : (
+              <div style={{ padding: 20, color: "#d4d4d4", fontFamily: "monospace", fontSize: 14, whiteSpace: "pre-wrap", overflowY: "auto", flex: 1 }}>
+                <span style={{ color: "#569cd6" }}>function</span> <span style={{ color: "#dcdcaa" }}>optimizeNeuralNet</span>() {'{\n'}
+                {'  '}// Analyzing current weights...{'\n'}
+                {'  '}<span style={{ color: "#569cd6" }}>const</span> tensor = <span style={{ color: "#4ec9b0" }}>tf</span>.<span style={{ color: "#dcdcaa" }}>tensor2d</span>([1, 2, 3, 4], [2, 2]);{'\n'}
+                {'  '}tensor.<span style={{ color: "#dcdcaa" }}>print</span>();{'\n'}
+                {'  '}<span style={{ color: "#c586c0" }}>return</span> tensor.<span style={{ color: "#dcdcaa" }}>matMul</span>(tensor);{'\n'}
+                {'}\n\n'}
+                <span style={{ color: "#6a9955" }}>// System is stable. Proceeding with deployment.</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {callMode === "whiteboard" && (
+          <div style={{ width: "100%", height: "100%", background: "#ffffff", borderRadius: 16, border: "1px solid #ccc", overflow: "hidden", position: "relative", boxShadow: "0 20px 50px rgba(0,0,0,0.5)" }}>
+            <div style={{ position: "absolute", top: 10, left: 10, display: "flex", gap: 10 }}>
+              <div style={{ width: 24, height: 24, borderRadius: "50%", background: "#000", cursor: "pointer" }} />
+              <div style={{ width: 24, height: 24, borderRadius: "50%", background: "#ef4444", cursor: "pointer" }} />
+              <div style={{ width: 24, height: 24, borderRadius: "50%", background: "#3b82f6", cursor: "pointer" }} />
+            </div>
+            <FourDWhiteboard3D />
+          </div>
+        )}
         
         {isConnected && showHud && (
           <div style={{ position: "absolute", inset: -100, pointerEvents: "none" }}>
@@ -655,15 +680,16 @@ function CallOverlay({ call, onEnd, onAccept, agentStates, filter, setFilter, sh
             position: "absolute", 
             top: 40, 
             right: 40, 
-            width: 120, 
-            height: 160, 
+            width: callMode !== "avatar" ? 160 : 120, 
+            height: callMode !== "avatar" ? 220 : 160, 
             borderRadius: 16, 
             overflow: "hidden", 
             border: "2px solid rgba(0,255,255,0.5)", 
             boxShadow: "0 10px 30px rgba(0,0,0,0.8)",
             zIndex: 100,
             background: "#000",
-            cursor: "grab"
+            cursor: "grab",
+            transition: "width 0.3s, height 0.3s"
           }}
         >
           <video 
@@ -677,23 +703,90 @@ function CallOverlay({ call, onEnd, onAccept, agentStates, filter, setFilter, sh
         </motion.div>
       )}
 
-      <div style={{ position: "absolute", top: 60, textAlign: "center", zIndex: 20 }}>
-        <h1 style={{ fontSize: 32, color: "#fff", fontWeight: 900, marginBottom: 8, fontFamily: "'Orbitron', sans-serif" }}>{agent.name}</h1>
-        <p style={{ fontSize: 12, color: "#00ffff", textTransform: "uppercase", letterSpacing: 2 }}>{isRinging ? connectionStatus : "Active Call"}</p>
+      {/* Agent PIP (when in screenshare/whiteboard) */}
+      {callMode !== "avatar" && (
+        <motion.div 
+          drag
+          dragConstraints={{ left: -200, right: 200, top: -300, bottom: 300 }}
+          style={{ 
+            position: "absolute", 
+            top: 40, 
+            left: 40, 
+            width: 160, 
+            height: 220, 
+            borderRadius: 16, 
+            overflow: "hidden", 
+            border: "2px solid rgba(167,139,250,0.5)", 
+            boxShadow: "0 10px 30px rgba(0,0,0,0.8)",
+            zIndex: 100,
+            background: "rgba(0,0,0,0.8)",
+            cursor: "grab",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center"
+          }}
+        >
+          <OmniAvatar size={100} emotion={agent.emotion} speaking={isConnected && agent.speaking} />
+          <div style={{ position: "absolute", bottom: 8, left: 8, fontSize: 8, color: "#a78bfa", background: "rgba(0,0,0,0.5)", padding: "2px 5px", borderRadius: 4, fontWeight: 900 }}>{agent.name.toUpperCase()}</div>
+        </motion.div>
+      )}
+
+      <div style={{ position: "absolute", top: 60, textAlign: "center", zIndex: 20, pointerEvents: "none" }}>
+        <h1 style={{ fontSize: 32, color: "#fff", fontWeight: 900, marginBottom: 8, fontFamily: "'Orbitron', sans-serif", textShadow: "0 2px 10px rgba(0,0,0,0.8)" }}>{agent.name}</h1>
+        <p style={{ fontSize: 12, color: "#00ffff", textTransform: "uppercase", letterSpacing: 2, textShadow: "0 2px 5px rgba(0,0,0,0.8)" }}>{isRinging ? connectionStatus : "Active Call"}</p>
       </div>
 
+      {/* Live Transcription / Subtitles */}
+      {isConnected && agentMessages && agentMessages.length > 0 && (
+        <div style={{ position: "absolute", bottom: 150, left: "10%", right: "10%", textAlign: "center", zIndex: 20, pointerEvents: "none" }}>
+          {agentMessages.slice(-2).map((msg: any, i: number) => (
+            <div key={i} style={{ display: "inline-block", background: "rgba(0,0,0,0.6)", padding: "8px 16px", borderRadius: 8, marginBottom: 8, color: msg.from === "User" ? "#fff" : "#00ffff", fontSize: 16, fontWeight: 500, textShadow: "0 1px 3px rgba(0,0,0,0.8)", maxWidth: "80%" }}>
+              <span style={{ fontSize: 10, opacity: 0.7, marginRight: 8, textTransform: "uppercase" }}>{msg.from}:</span>
+              {msg.text}
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Call Controls */}
-      <div style={{ position: "absolute", bottom: 60, display: "flex", gap: 20, alignItems: "center", zIndex: 20 }}>
+      <div style={{ position: "absolute", bottom: 60, display: "flex", gap: 15, alignItems: "center", zIndex: 20 }}>
         {isConnected && (
           <>
-            <button onClick={() => setShowHud(!showHud)} className="bt" style={{ width: 50, height: 50, borderRadius: "50%", background: showHud ? "rgba(0,255,255,0.2)" : "rgba(255,255,255,0.1)" }}><Eye size={20} color={showHud ? "#00ffff" : "#fff"} /></button>
-            <button onClick={() => { const f = ["none", "night", "thermal", "neural"]; const next = f[(f.indexOf(filter) + 1) % f.length]; setFilter(next); }} className="bt" style={{ width: 50, height: 50, borderRadius: "50%", background: filter !== "none" ? "rgba(167,139,250,0.2)" : "rgba(255,255,255,0.1)" }}><Zap size={20} color={filter !== "none" ? "#a78bfa" : "#fff"} /></button>
+            <button onClick={toggleScreenShare} className="bt" style={{ width: 50, height: 50, borderRadius: "50%", background: callMode === "screenshare" ? "rgba(0,255,255,0.2)" : "rgba(255,255,255,0.1)" }} title="Screen Share"><Monitor size={20} color={callMode === "screenshare" ? "#00ffff" : "#fff"} /></button>
+            <button onClick={() => setCallMode(callMode === "avatar" ? "whiteboard" : "avatar")} className="bt" style={{ width: 50, height: 50, borderRadius: "50%", background: callMode === "whiteboard" ? "rgba(167,139,250,0.2)" : "rgba(255,255,255,0.1)" }} title="Whiteboard"><Edit3 size={20} color={callMode === "whiteboard" ? "#a78bfa" : "#fff"} /></button>
+            <div style={{ width: 1, height: 30, background: "rgba(255,255,255,0.2)", margin: "0 5px" }} />
+            <button onClick={() => setShowHud(!showHud)} className="bt" style={{ width: 50, height: 50, borderRadius: "50%", background: showHud ? "rgba(0,255,255,0.2)" : "rgba(255,255,255,0.1)" }} title="AR HUD"><Eye size={20} color={showHud ? "#00ffff" : "#fff"} /></button>
+            <button onClick={() => { const f = ["none", "night", "thermal", "neural"]; const next = f[(f.indexOf(filter) + 1) % f.length]; setFilter(next); }} className="bt" style={{ width: 50, height: 50, borderRadius: "50%", background: filter !== "none" ? "rgba(167,139,250,0.2)" : "rgba(255,255,255,0.1)" }} title="Vision Filter"><Zap size={20} color={filter !== "none" ? "#a78bfa" : "#fff"} /></button>
           </>
         )}
-        <button onClick={onToggleMic} className="bt" style={{ width: 50, height: 50, borderRadius: "50%", background: micEnabled ? "rgba(255,255,255,0.1)" : "rgba(239,68,68,0.2)" }}>{micEnabled ? <Mic size={20} /> : <MicOff size={20} color="#ef4444" />}</button>
-        <button onClick={() => setShowSummary(true)} style={{ width: 70, height: 70, borderRadius: "50%", background: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 30px rgba(239,68,68,0.5)", border: "none", cursor: "pointer" }}><PhoneOff size={30} color="#fff" /></button>
+        <CallControlButton 
+          onClick={onToggleMic} 
+          enabled={micEnabled} 
+          iconOn={Mic} 
+          iconOff={MicOff} 
+          size={50} 
+          iconSize={20} 
+          bgOn="rgba(255,255,255,0.1)" 
+          bgOff="rgba(239,68,68,0.2)" 
+        />
+        <CallControlButton 
+          onClick={() => setShowSummary(true)} 
+          isEndCall={true} 
+          iconOff={PhoneOff} 
+          size={70} 
+          iconSize={30} 
+        />
         {isConnected && (
-          <button onClick={onToggleCamera} className="bt" style={{ width: 50, height: 50, borderRadius: "50%", background: cameraEnabled ? "rgba(255,255,255,0.1)" : "rgba(239,68,68,0.2)" }}>{cameraEnabled ? <Video size={20} /> : <VideoOff size={20} color="#ef4444" />}</button>
+          <CallControlButton 
+            onClick={onToggleCamera} 
+            enabled={cameraEnabled} 
+            iconOn={Video} 
+            iconOff={VideoOff} 
+            size={50} 
+            iconSize={20} 
+            bgOn="rgba(255,255,255,0.1)" 
+            bgOff="rgba(239,68,68,0.2)" 
+          />
         )}
       </div>
 
@@ -713,7 +806,7 @@ function IncomingCallNotification({ call, onAccept, onDecline, agentStates }: an
   return (
     <motion.div initial={{ y: -100, opacity: 0 }} animate={{ y: 20, opacity: 1 }} exit={{ y: -100, opacity: 0 }} style={{ position: "fixed", top: 0, left: "50%", transform: "translateX(-50%)", zIndex: 2100, width: 300, background: "rgba(26,26,26,0.95)", backdropFilter: "blur(10px)", borderRadius: 16, padding: 12, border: "1px solid rgba(0,255,255,0.3)", boxShadow: "0 10px 30px rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div style={{ width: 40, height: 40, borderRadius: "50%", overflow: "hidden", border: "1px solid #00ffff" }}><OmniAvatar size={40} emotion={agent.emotion} minimal={true} /></div>
+        <div style={{ width: 40, height: 40, borderRadius: "50%", overflow: "hidden", border: "1px solid #00ffff" }}><OmniAvatar size={40} emotion={agent.emotion} minimal={true} status={agent.status} statusReason={agent.statusReason} name={agent.name} role={agent.role} /></div>
         <div><div style={{ fontSize: 12, fontWeight: 900, color: "#fff" }}>{agent.name}</div><div style={{ fontSize: 8, color: "#00ffff", textTransform: "uppercase" }}>Incoming Video Call</div></div>
       </div>
       <div style={{ display: "flex", gap: 8 }}>
@@ -724,9 +817,45 @@ function IncomingCallNotification({ call, onAccept, onDecline, agentStates }: an
   );
 }
 
-function PhoneApp({ agentStates, callHistory, onStartCall }: any) {
-  const [activeTab, setActiveTab] = useState("contacts"); // contacts, history, dialer, voicemail
+function PhoneApp({ agentStates, callHistory, onStartCall, agentMessages, setAgentMessages, isMobile }: any) {
+  const [activeTab, setActiveTab] = useState("contacts"); // contacts, history, dialer, voicemail, messages
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedMessageAgent, setSelectedMessageAgent] = useState<string | null>(null);
+  const [messageInput, setMessageInput] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (activeTab === "messages" && selectedMessageAgent) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [agentMessages, activeTab, selectedMessageAgent]);
+
+  const handleSendMessage = () => {
+    if (!messageInput.trim() || !selectedMessageAgent) return;
+    const newMsg = {
+      id: "m-" + Date.now(),
+      from: "User",
+      to: selectedMessageAgent,
+      text: messageInput,
+      ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      status: "delivered"
+    };
+    setAgentMessages((p: any) => [...p, newMsg]);
+    setMessageInput("");
+    
+    // Simulate reply
+    setTimeout(() => {
+      const reply = {
+        id: "m-" + Date.now() + "-r",
+        from: selectedMessageAgent,
+        to: "User",
+        text: `Received your message. I am currently processing your request.`,
+        ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        status: "delivered"
+      };
+      setAgentMessages((p: any) => [...p, reply]);
+    }, 2000);
+  };
 
   const filteredAgents = agentStates.filter((a: any) => 
     a.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
@@ -735,15 +864,15 @@ function PhoneApp({ agentStates, callHistory, onStartCall }: any) {
 
   return (
     <div className="gl ve" style={{ width: "100%", maxWidth: 600, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 12, border: "1px solid rgba(0,255,255,0.2)" }}>
-      <div style={{ padding: "16px 20px", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ padding: isMobile ? "12px 16px" : "16px 20px", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", flexDirection: isMobile ? "column" : "row", justifyContent: "space-between", alignItems: isMobile ? "flex-start" : "center", gap: isMobile ? 12 : 0 }}>
         <h2 style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 16, color: "#00ffff", margin: 0, display: "flex", alignItems: "center", gap: 10 }}>
           <Radio size={20} /> OmniComms
         </h2>
-        <div style={{ display: "flex", gap: 4, background: "rgba(255,255,255,0.05)", padding: 2, borderRadius: 8 }}>
-          {["contacts", "history", "dialer", "voicemail"].map(t => (
+        <div style={{ display: "flex", gap: 4, background: "rgba(255,255,255,0.05)", padding: 2, borderRadius: 8, flexWrap: "wrap", width: isMobile ? "100%" : "auto" }}>
+          {["contacts", "messages", "history", "dialer", "voicemail"].map(t => (
             <button 
               key={t} 
-              onClick={() => setActiveTab(t)}
+              onClick={() => { setActiveTab(t); if (t !== "messages") setSelectedMessageAgent(null); }}
               style={{ padding: "4px 12px", borderRadius: 6, border: "none", background: activeTab === t ? "rgba(0,255,255,0.15)" : "transparent", color: activeTab === t ? "#fff" : "#64748b", fontSize: 10, fontWeight: 700, cursor: "pointer", textTransform: "capitalize" }}
             >
               {t}
@@ -769,7 +898,7 @@ function PhoneApp({ agentStates, callHistory, onStartCall }: any) {
               <div key={agent.id} className="gp" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(255,255,255,0.02)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                   <div style={{ width: 40, height: 40, borderRadius: "50%", overflow: "hidden", border: "1px solid rgba(0,255,255,0.2)" }}>
-                    <OmniAvatar size={40} emotion={agent.emotion} minimal={true} />
+                    <OmniAvatar size={40} emotion={agent.emotion} minimal={true} status={agent.status} statusReason={agent.statusReason} name={agent.name} role={agent.role} />
                   </div>
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 900, color: "#fff" }}>{agent.name}</div>
@@ -786,6 +915,79 @@ function PhoneApp({ agentStates, callHistory, onStartCall }: any) {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {activeTab === "messages" && !selectedMessageAgent && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ position: "relative", marginBottom: 10 }}>
+              <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#64748b" }} />
+              <input 
+                className="inp" 
+                value={searchQuery} 
+                onChange={(e) => setSearchQuery(e.target.value)} 
+                placeholder="Search messages..." 
+                style={{ paddingLeft: 32 }}
+              />
+            </div>
+            {filteredAgents.map((agent: any) => {
+              const agentMsgs = agentMessages?.filter((m: any) => m.from === agent.name || m.to === agent.name) || [];
+              const lastMsg = agentMsgs[agentMsgs.length - 1];
+              return (
+                <div key={agent.id} onClick={() => setSelectedMessageAgent(agent.name)} className="gp" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(255,255,255,0.02)", cursor: "pointer" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{ width: 40, height: 40, borderRadius: "50%", overflow: "hidden", border: "1px solid rgba(0,255,255,0.2)" }}>
+                      <OmniAvatar size={40} emotion={agent.emotion} minimal={true} status={agent.status} statusReason={agent.statusReason} name={agent.name} role={agent.role} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 900, color: "#fff" }}>{agent.name}</div>
+                      <div style={{ fontSize: 10, color: "#64748b", maxWidth: 200, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {lastMsg ? (lastMsg.from === "User" ? `You: ${lastMsg.text}` : lastMsg.text) : "No messages yet"}
+                      </div>
+                    </div>
+                  </div>
+                  {lastMsg && <div style={{ fontSize: 9, color: "#64748b" }}>{lastMsg.ts}</div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {activeTab === "messages" && selectedMessageAgent && (
+          <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 15, paddingBottom: 10, borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+              <button onClick={() => setSelectedMessageAgent(null)} style={{ background: "none", border: "none", color: "#00ffff", cursor: "pointer", padding: 0 }}>
+                <ChevronRight style={{ transform: "rotate(180deg)" }} size={20} />
+              </button>
+              <div style={{ fontWeight: 700, color: "#fff" }}>{selectedMessageAgent}</div>
+            </div>
+            <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10, paddingRight: 5 }}>
+              {(agentMessages?.filter((m: any) => m.from === selectedMessageAgent || m.to === selectedMessageAgent) || []).map((msg: any, i: number) => {
+                const isMe = msg.from === "User";
+                return (
+                  <div key={i} style={{ alignSelf: isMe ? "flex-end" : "flex-start", maxWidth: "80%" }}>
+                    <div style={{ background: isMe ? "rgba(0,255,255,0.15)" : "rgba(255,255,255,0.05)", padding: "8px 12px", borderRadius: 12, borderBottomRightRadius: isMe ? 0 : 12, borderBottomLeftRadius: isMe ? 12 : 0, color: "#fff", fontSize: 13, border: isMe ? "1px solid rgba(0,255,255,0.3)" : "1px solid rgba(255,255,255,0.1)" }}>
+                      {msg.text}
+                    </div>
+                    <div style={{ fontSize: 9, color: "#64748b", marginTop: 4, textAlign: isMe ? "right" : "left" }}>{msg.ts}</div>
+                  </div>
+                );
+              })}
+              <div ref={messagesEndRef} />
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 15 }}>
+              <input 
+                className="inp" 
+                value={messageInput} 
+                onChange={(e) => setMessageInput(e.target.value)} 
+                onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}
+                placeholder="Type a message..." 
+                style={{ flex: 1 }}
+              />
+              <button onClick={handleSendMessage} className="bt" style={{ width: 40, height: 40, padding: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <Send size={16} />
+              </button>
+            </div>
           </div>
         )}
 
@@ -848,9 +1050,121 @@ function PhoneApp({ agentStates, callHistory, onStartCall }: any) {
   );
 }
 
-/* ═══ NEMOCLAW HUB — Multi-Agent Control Center ═══ */
-function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessages, liveLogs, setLiveLogs, nemoStatus, onToggleMic, onToggleCamera, micEnabled, cameraEnabled, cameraRef, cameraStream, configPresets, savePreset, toast, onStartCall, autoBuildActive, setAutoBuildActive, autoBuildDuration, setAutoBuildDuration, autoBuildEndTime, setAutoBuildEndTime, callHistory, agentChatInput, setAgentChatInput, agentChatTo, setAgentChatTo }: any) {
-  const [typingAgents, setTypingAgents] = useState<string[]>([]);
+function AgentChatInput({ agentChatInput, setAgentChatInput, agentChatTo, setAgentChatTo, agentStates, setAgentMessages, style }: any) {
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (inputRef.current && inputRef.current.value !== agentChatInput) {
+      inputRef.current.value = agentChatInput;
+    }
+  }, [agentChatInput]);
+
+  return (
+    <div style={{ display: "flex", gap: 4, marginTop: 4, alignItems: "center", ...style }}>
+      <select 
+        value={agentChatTo} 
+        onChange={(e) => setAgentChatTo(e.target.value)}
+        style={{ background: "rgba(0,0,0,0.5)", color: "#00ffff", border: "1px solid rgba(0,255,255,0.3)", borderRadius: 4, padding: "4px", fontSize: 9, outline: "none" }}
+      >
+        {agentStates.map((a: any) => <option key={a.id} value={a.name}>{a.name}</option>)}
+      </select>
+      <input 
+        type="text" 
+        ref={inputRef}
+        defaultValue={agentChatInput}
+        onChange={(e) => setAgentChatInput(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && inputRef.current?.value.trim()) {
+            const text = inputRef.current.value.trim();
+            const newMsg = {
+              id: "m-" + Date.now(),
+              from: "User",
+              to: agentChatTo,
+              text: text,
+              ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              status: "sent",
+              reactions: []
+            };
+            setAgentMessages((prev: any) => [newMsg, ...prev]);
+            setAgentChatInput("");
+            if (inputRef.current) inputRef.current.value = "";
+            
+            // Simulate response
+            setTimeout(() => {
+              setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
+              setTimeout(() => {
+                setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
+                const replyMsg = {
+                  id: "m-" + Date.now() + 1,
+                  from: agentChatTo,
+                  to: "User",
+                  text: `Received your message: "${text}". Processing request.`,
+                  ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                  status: "delivered",
+                  replyTo: newMsg.id
+                };
+                setAgentMessages((prev: any) => [replyMsg, ...prev]);
+              }, 1000);
+            }, 500);
+          }
+        }}
+        placeholder={`Message ${agentChatTo}...`} 
+        style={{ flex: 1, background: "rgba(0,0,0,0.5)", color: "#fff", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 4, padding: "4px 8px", fontSize: 16, outline: "none" }}
+      />
+      <button 
+        onClick={() => {
+          if (inputRef.current?.value.trim()) {
+            const text = inputRef.current.value.trim();
+            const newMsg = {
+              id: "m-" + Date.now(),
+              from: "User",
+              to: agentChatTo,
+              text: text,
+              ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              status: "sent",
+              reactions: []
+            };
+            setAgentMessages((prev: any) => [newMsg, ...prev]);
+            setAgentChatInput("");
+            if (inputRef.current) inputRef.current.value = "";
+            
+            // Simulate response
+            setTimeout(() => {
+              setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
+              setTimeout(() => {
+                setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
+                const replyMsg = {
+                  id: "m-" + Date.now() + 1,
+                  from: agentChatTo,
+                  to: "User",
+                  text: `Received your message: "${text}". Processing request.`,
+                  ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                  status: "delivered",
+                  replyTo: newMsg.id
+                };
+                setAgentMessages((prev: any) => [replyMsg, ...prev]);
+              }, 1000);
+            }, 500);
+          }
+        }}
+        style={{ background: "#ff0088", color: "#fff", border: "none", borderRadius: 4, padding: "4px 8px", fontSize: 9, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+      >
+        <Send size={10} />
+      </button>
+    </div>
+  );
+}
+
+/* ═══ OMNICLAW HUB — Multi-Agent Control Center ═══ */
+function OmniClawHub(props: any) {
+  return (
+    <ErrorBoundary>
+      <OmniClawHubInner {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function OmniClawHubInner({ agentStates, setAgentStates, agentMessages, setAgentMessages, liveLogs, setLiveLogs, omniStatus, onToggleMic, onToggleCamera, micEnabled, cameraEnabled, cameraRef, cameraStream, configPresets, savePreset, toast, onStartCall, autoBuildActive, setAutoBuildActive, autoBuildDuration, setAutoBuildDuration, autoBuildEndTime, setAutoBuildEndTime, callHistory, agentChatInput, setAgentChatInput, agentChatTo, setAgentChatTo, typingAgents, setTypingAgents, isMobile }: any) {
   const [newAgentName, setNewAgentName] = useState("");
 
   useEffect(() => {
@@ -926,6 +1240,7 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [editingAgent, setEditingAgent] = useState<any>(null);
   const [activeTab, setActiveTab] = useState("settings"); // settings, history, evolution, research
+  const [newMemory, setNewMemory] = useState("");
   const [showVideo, setShowVideo] = useState<Record<string, boolean>>({ omni: true });
   const [codeGenActive, setCodeGenActive] = useState(true);
   const [newPresetName, setNewPresetName] = useState("");
@@ -962,10 +1277,17 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
     setAgentStates(agentStates.map((a: any) => a.id === id ? { ...a, ...updates } : a));
   };
 
-  const deleteAgent = (id: string) => {
+  const deleteAgent = async (id: string) => {
     if (id === "omni") return; // Cannot delete core
     setAgentStates(agentStates.filter((a: any) => a.id !== id));
     if (editingAgent?.id === id) setEditingAgent(null);
+    try {
+      if (auth.currentUser) {
+        await deleteDoc(doc(db, `users/${auth.currentUser.uid}/agents`, id));
+      }
+    } catch (err) {
+      console.error("Error deleting agent from DB", err);
+    }
   };
 
   const restartAgent = (id: string) => {
@@ -1006,11 +1328,11 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(0,255,255,0.1)", paddingBottom: 8 }}>
         <h2 style={{ fontFamily: "'Orbitron', sans-serif", color: "#00ffff", fontSize: 14, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-          <Icon4D type="vision" color="#00ffff" size={20} /> NemoClaw Multi-Agent Hub
+          <Icon4D type="vision" color="#00ffff" size={20} /> OmniClaw Multi-Agent Hub
         </h2>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <div style={{ fontSize: 8, color: nemoStatus === "active" ? "#ffd700" : "#00ffcc", background: "rgba(0,0,0,0.3)", padding: "2px 8px", borderRadius: 4, border: "1px solid rgba(0,255,255,0.1)" }}>
-            STATUS: {nemoStatus.toUpperCase()}
+          <div style={{ fontSize: 8, color: omniStatus === "active" ? "#ffd700" : "#00ffcc", background: "rgba(0,0,0,0.3)", padding: "2px 8px", borderRadius: 4, border: "1px solid rgba(0,255,255,0.1)" }}>
+            STATUS: {omniStatus.toUpperCase()}
           </div>
           <div style={{ display: "flex", gap: 4 }}>
             <button onClick={() => setShowAddAgent(!showAddAgent)} className="bt" title="Add New Agent" style={{ padding: "4px 8px", borderColor: "rgba(0,255,255,0.3)" }}>
@@ -1040,16 +1362,17 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
       )}
 
       {/* Tabs */}
-      <div style={{ display: "flex", gap: 12, borderBottom: "1px solid rgba(255,255,255,0.05)", paddingBottom: 8 }}>
+      <div style={{ display: "flex", gap: 12, borderBottom: "1px solid rgba(255,255,255,0.05)", paddingBottom: 8, flexWrap: "wrap" }}>
         <button onClick={() => setActiveTab("settings")} style={{ fontSize: 10, color: activeTab === "settings" ? "#00ffff" : "#64748b", background: "none", border: "none", cursor: "pointer", fontWeight: 700 }}>SETTINGS</button>
         <button onClick={() => setActiveTab("history")} style={{ fontSize: 10, color: activeTab === "history" ? "#00ffff" : "#64748b", background: "none", border: "none", cursor: "pointer", fontWeight: 700 }}>HISTORY</button>
         <button onClick={() => setActiveTab("evolution")} style={{ fontSize: 10, color: activeTab === "evolution" ? "#ff0088" : "#64748b", background: "none", border: "none", cursor: "pointer", fontWeight: 700 }}>NEURAL EVOLUTION</button>
         <button onClick={() => setActiveTab("research")} style={{ fontSize: 10, color: activeTab === "research" ? "#a78bfa" : "#64748b", background: "none", border: "none", cursor: "pointer", fontWeight: 700 }}>DEEP RESEARCH</button>
+        <button onClick={() => setActiveTab("network")} style={{ fontSize: 10, color: activeTab === "network" ? "#4ade80" : "#64748b", background: "none", border: "none", cursor: "pointer", fontWeight: 700 }}>NETWORK</button>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 12, flex: 1, minHeight: 0 }}>
+      <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: 12, flex: 1, minHeight: 0 }}>
         {/* FaceTime Grid */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0, flex: 1 }}>
           {activeTab === "settings" && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12, overflowY: "auto", padding: 4, flex: 1 }}>
             {agentStates.map((agent: any) => (
@@ -1061,7 +1384,8 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
                   emotion={agent.emotion} 
                   speaking={agent.speaking} 
                   typing={typingAgents.includes(agent.name)}
-                  nemoStatus={agent.status}
+                  omniStatus={agent.status}
+                  statusReason={agent.statusReason}
                   micEnabled={micEnabled}
                   cameraEnabled={cameraEnabled}
                   disabled={agent.disabled}
@@ -1152,6 +1476,15 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
                 <p style={{ color: "#64748b", fontSize: 10 }}>Autonomous self-enhancement and architectural upgrading.</p>
               </div>
               
+              <div style={{ height: 200, width: '100%', borderRadius: 12, overflow: 'hidden', position: 'relative', border: '1px solid rgba(255,0,136,0.2)' }}>
+                <NeuralEvolution3D active={autoBuildActive} />
+                {autoBuildActive && (
+                  <div style={{ position: 'absolute', top: 10, right: 10, background: 'rgba(255,0,136,0.2)', padding: '4px 8px', borderRadius: 4, fontSize: 10, color: '#ff0088', fontWeight: 'bold', border: '1px solid rgba(255,0,136,0.5)' }}>
+                    EVOLVING...
+                  </div>
+                )}
+              </div>
+
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 {[2, 4, 8, 12, 16, 24].map(h => (
                   <button 
@@ -1230,6 +1563,41 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
               >
                 INITIATE DEEP RESEARCH
               </button>
+            </div>
+          )}
+
+          {activeTab === "network" && (
+            <div className="gp ve" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, padding: 20, position: "relative", overflow: "hidden" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+                <Share2 size={24} color="#4ade80" />
+                <div>
+                  <h3 style={{ color: "#4ade80", fontSize: 16, margin: 0 }}>Agent Topology</h3>
+                  <p style={{ color: "#64748b", fontSize: 9, margin: 0 }}>Real-time communication flow and network status.</p>
+                </div>
+              </div>
+              <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <FourDWhiteboard3D color="#00ffff" nodeColor="#00ffff" />
+                
+                <div style={{ position: "absolute", zIndex: 10, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <div style={{ width: 60, height: 60, borderRadius: "50%", background: "#050510", border: "2px solid #00ffff", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 20px rgba(0,255,255,0.3)", overflow: "hidden" }}>
+                    <FaceTimeAvatar size={60} emotion="neutral" minimal={true} name="Omni" role="AI Core" status="active" statusReason="System ready" />
+                  </div>
+                  <div style={{ fontSize: 10, fontWeight: 900, color: "#fff", marginTop: 8, background: "rgba(0,0,0,0.5)", padding: "2px 6px", borderRadius: 4 }}>OMNI</div>
+                </div>
+
+                {agentStates.filter((a: any) => a.id !== "omni").map((agent: any, i: number, arr: any[]) => {
+                  const angle = (i / arr.length) * Math.PI * 2;
+                  const radius = 120;
+                  return (
+                    <div key={agent.id} style={{ position: "absolute", zIndex: 10, display: "flex", flexDirection: "column", alignItems: "center", transform: `translate(${Math.cos(angle) * radius}px, ${Math.sin(angle) * radius}px)` }}>
+                      <div style={{ width: 40, height: 40, borderRadius: "50%", background: "#050510", border: `2px solid ${getStatusColor(agent.status)}`, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 15px ${getStatusColor(agent.status)}40`, overflow: "hidden" }}>
+                        <FaceTimeAvatar size={40} emotion={agent.emotion} minimal={true} name={agent.name} role={agent.role} status={agent.status} statusReason={agent.statusReason} />
+                      </div>
+                      <div style={{ fontSize: 9, fontWeight: 900, color: "#fff", marginTop: 4, background: "rgba(0,0,0,0.5)", padding: "2px 6px", borderRadius: 4 }}>{agent.name.toUpperCase()}</div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -1316,96 +1684,19 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
                 </div>
               )}
             </div>
-            <div style={{ display: "flex", gap: 4, marginTop: 4, alignItems: "center" }}>
-              <select 
-                value={agentChatTo} 
-                onChange={(e) => setAgentChatTo(e.target.value)}
-                style={{ background: "rgba(0,0,0,0.5)", color: "#00ffff", border: "1px solid rgba(0,255,255,0.3)", borderRadius: 4, padding: "4px", fontSize: 9, outline: "none" }}
-              >
-                {agentStates.map((a: any) => <option key={a.id} value={a.name}>{a.name}</option>)}
-              </select>
-              <input 
-                type="text" 
-                value={agentChatInput} 
-                onChange={(e) => setAgentChatInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && agentChatInput.trim()) {
-                    const newMsg = {
-                      id: "m-" + Date.now(),
-                      from: "User",
-                      to: agentChatTo,
-                      text: agentChatInput.trim(),
-                      ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                      status: "sent"
-                    };
-                    setAgentMessages((prev: any) => [newMsg, ...prev]);
-                    setAgentChatInput("");
-                    
-                    // Simulate response
-                    setTimeout(() => {
-                      setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
-                      setTimeout(() => {
-                        setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
-                        const replyMsg = {
-                          id: "m-" + Date.now() + 1,
-                          from: agentChatTo,
-                          to: "User",
-                          text: `Received your message: "${newMsg.text}". Processing request.`,
-                          ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                          status: "delivered",
-                          replyTo: newMsg.id
-                        };
-                        setAgentMessages((prev: any) => [replyMsg, ...prev]);
-                      }, 1000);
-                    }, 500);
-                  }
-                }}
-                placeholder="Message agent..." 
-                style={{ flex: 1, background: "rgba(0,0,0,0.5)", color: "#fff", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 4, padding: "4px 8px", fontSize: 9, outline: "none" }}
-              />
-              <button 
-                onClick={() => {
-                  if (agentChatInput.trim()) {
-                    const newMsg = {
-                      id: "m-" + Date.now(),
-                      from: "User",
-                      to: agentChatTo,
-                      text: agentChatInput.trim(),
-                      ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                      status: "sent"
-                    };
-                    setAgentMessages((prev: any) => [newMsg, ...prev]);
-                    setAgentChatInput("");
-                    
-                    // Simulate response
-                    setTimeout(() => {
-                      setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
-                      setTimeout(() => {
-                        setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
-                        const replyMsg = {
-                          id: "m-" + Date.now() + 1,
-                          from: agentChatTo,
-                          to: "User",
-                          text: `Received your message: "${newMsg.text}". Processing request.`,
-                          ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                          status: "delivered",
-                          replyTo: newMsg.id
-                        };
-                        setAgentMessages((prev: any) => [replyMsg, ...prev]);
-                      }, 1000);
-                    }, 500);
-                  }
-                }}
-                style={{ background: "#ff0088", color: "#fff", border: "none", borderRadius: 4, padding: "4px 8px", fontSize: 9, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-              >
-                <Send size={10} />
-              </button>
-            </div>
+            <AgentChatInput 
+              agentChatInput={agentChatInput}
+              setAgentChatInput={setAgentChatInput}
+              agentChatTo={agentChatTo}
+              setAgentChatTo={setAgentChatTo}
+              agentStates={agentStates}
+              setAgentMessages={setAgentMessages}
+            />
           </div>
         </div>
 
         {/* Capabilities & Logs */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, width: 320 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, width: isMobile ? "100%" : 320 }}>
           <div className="gp" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10, background: "rgba(0,0,0,0.3)" }}>
             <div style={{ fontSize: 9, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1.5, fontWeight: 900, borderBottom: "1px solid rgba(255,255,255,0.1)", paddingBottom: 4 }}>System Capabilities</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
@@ -1476,22 +1767,40 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
             </div>
 
             {/* Tabs */}
-            <div style={{ display: "flex", gap: 2, background: "rgba(255,255,255,0.05)", padding: 2, borderRadius: 8 }}>
+            <div style={{ display: "flex", gap: 2, background: "rgba(255,255,255,0.05)", padding: 2, borderRadius: 8, overflowX: "auto" }}>
               <button 
                 onClick={() => setActiveTab("settings")} 
-                style={{ flex: 1, padding: "6px 12px", borderRadius: 6, border: "none", background: activeTab === "settings" ? "rgba(0,255,255,0.15)" : "transparent", color: activeTab === "settings" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}
+                style={{ whiteSpace: "nowrap", flex: 1, padding: "6px 12px", borderRadius: 6, border: "none", background: activeTab === "settings" ? "rgba(0,255,255,0.15)" : "transparent", color: activeTab === "settings" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}
               >
-                Settings
+                settings.json
+              </button>
+              <button 
+                onClick={() => setActiveTab("tools")} 
+                style={{ whiteSpace: "nowrap", flex: 1, padding: "6px 12px", borderRadius: 6, border: "none", background: activeTab === "tools" ? "rgba(0,255,255,0.15)" : "transparent", color: activeTab === "tools" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}
+              >
+                tools.md
+              </button>
+              <button 
+                onClick={() => setActiveTab("skills")} 
+                style={{ whiteSpace: "nowrap", flex: 1, padding: "6px 12px", borderRadius: 6, border: "none", background: activeTab === "skills" ? "rgba(0,255,255,0.15)" : "transparent", color: activeTab === "skills" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}
+              >
+                skills.md
+              </button>
+              <button 
+                onClick={() => setActiveTab("memories")} 
+                style={{ whiteSpace: "nowrap", flex: 1, padding: "6px 12px", borderRadius: 6, border: "none", background: activeTab === "memories" ? "rgba(0,255,255,0.15)" : "transparent", color: activeTab === "memories" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}
+              >
+                memory.md
               </button>
               <button 
                 onClick={() => setActiveTab("history")} 
-                style={{ flex: 1, padding: "6px 12px", borderRadius: 6, border: "none", background: activeTab === "history" ? "rgba(0,255,255,0.15)" : "transparent", color: activeTab === "history" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}
+                style={{ whiteSpace: "nowrap", flex: 1, padding: "6px 12px", borderRadius: 6, border: "none", background: activeTab === "history" ? "rgba(0,255,255,0.15)" : "transparent", color: activeTab === "history" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}
               >
-                History
+                history.log
               </button>
             </div>
 
-            {activeTab === "settings" ? (
+            {activeTab === "settings" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 16, overflowY: "auto", maxHeight: 400, paddingRight: 4 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   <label style={{ fontSize: 8, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1 }}>Assigned Role & Description</label>
@@ -1628,7 +1937,112 @@ function NemoClawHub({ agentStates, setAgentStates, agentMessages, setAgentMessa
                   </div>
                 </div>
               </div>
-            ) : (
+            )}
+
+            {activeTab === "tools" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 16, overflowY: "auto", maxHeight: 400, paddingRight: 4 }}>
+                <div style={{ fontSize: 8, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Available Tools</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {["web_search", "read_file", "write_file", "execute_code", "database_query", "api_request", "system_monitor"].map((tool: string) => {
+                    const hasTool = (editingAgent.tools || []).includes(tool);
+                    return (
+                      <div 
+                        key={tool} 
+                        onClick={() => {
+                          const newTools = hasTool ? editingAgent.tools.filter((t: string) => t !== tool) : [...(editingAgent.tools || []), tool];
+                          updateAgent(editingAgent.id, { tools: newTools });
+                        }}
+                        style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", background: hasTool ? "rgba(0,255,255,0.1)" : "rgba(255,255,255,0.03)", border: `1px solid ${hasTool ? "rgba(0,255,255,0.3)" : "rgba(255,255,255,0.1)"}`, borderRadius: 6, color: hasTool ? "#00ffff" : "#64748b", fontSize: 10, cursor: "pointer", transition: "all 0.2s" }}
+                      >
+                        <Wrench size={12} /> {tool}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "skills" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 16, overflowY: "auto", maxHeight: 400, paddingRight: 4 }}>
+                <div style={{ fontSize: 8, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Agent Skills</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {["Python", "JavaScript", "React", "Node.js", "Data Analysis", "Machine Learning", "Cybersecurity", "DevOps", "UI/UX Design"].map((skill: string) => {
+                    const hasSkill = (editingAgent.skills || []).includes(skill);
+                    return (
+                      <div 
+                        key={skill} 
+                        onClick={() => {
+                          const newSkills = hasSkill ? editingAgent.skills.filter((s: string) => s !== skill) : [...(editingAgent.skills || []), skill];
+                          updateAgent(editingAgent.id, { skills: newSkills });
+                        }}
+                        style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", background: hasSkill ? "rgba(168,85,247,0.1)" : "rgba(255,255,255,0.03)", border: `1px solid ${hasSkill ? "rgba(168,85,247,0.3)" : "rgba(255,255,255,0.1)"}`, borderRadius: 6, color: hasSkill ? "#a855f7" : "#64748b", fontSize: 10, cursor: "pointer", transition: "all 0.2s" }}
+                      >
+                        <Zap size={12} /> {skill}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "memories" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 16, overflowY: "auto", maxHeight: 400, paddingRight: 4 }}>
+                <div style={{ fontSize: 8, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Agent Memories</div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input 
+                    className="inp" 
+                    value={newMemory} 
+                    onChange={(e) => setNewMemory(e.target.value)} 
+                    placeholder="Add a new memory fact..." 
+                    style={{ flex: 1, fontSize: 10 }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newMemory) {
+                        const newMemories = [{ fact: newMemory, ts: new Date().toISOString() }, ...(editingAgent.memories || [])];
+                        updateAgent(editingAgent.id, { memories: newMemories });
+                        setNewMemory("");
+                      }
+                    }}
+                  />
+                  <button 
+                    onClick={() => {
+                      if (newMemory) {
+                        const newMemories = [{ fact: newMemory, ts: new Date().toISOString() }, ...(editingAgent.memories || [])];
+                        updateAgent(editingAgent.id, { memories: newMemories });
+                        setNewMemory("");
+                      }
+                    }} 
+                    className="bt" 
+                    style={{ padding: "6px 12px", fontSize: 10 }}
+                  >
+                    Add
+                  </button>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {editingAgent.memories?.map((mem: any, i: number) => (
+                    <div key={i} style={{ padding: "8px 12px", background: "rgba(255,255,255,0.03)", borderRadius: 6, borderLeft: "2px solid #a855f7", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                      <div>
+                        <div style={{ fontSize: 10, color: "#e2e8f0" }}>{mem.fact}</div>
+                        <div style={{ fontSize: 7, color: "#64748b", marginTop: 4, fontFamily: "monospace" }}>{mem.ts}</div>
+                      </div>
+                      <button 
+                        onClick={() => {
+                          const newMemories = editingAgent.memories.filter((_: any, idx: number) => idx !== i);
+                          updateAgent(editingAgent.id, { memories: newMemories });
+                        }}
+                        style={{ background: "none", border: "none", color: "#ef4444", cursor: "pointer", padding: 4 }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                  {(!editingAgent.memories || editingAgent.memories.length === 0) && (
+                    <div style={{ fontSize: 10, color: "#64748b" }}>No memories stored.</div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "history" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", maxHeight: 400, paddingRight: 4 }}>
                 <div style={{ fontSize: 8, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Recent Activity Log</div>
                 {(editingAgent.history || []).length > 0 ? (
@@ -1737,19 +2151,19 @@ function SceneBG() {
 }
 
 /* ═══ AI ENGINE with retry + streaming ═══ */
-async function callNemoClaw(prompt: string, setStatus: (s: string) => void) {
+async function callOmniClaw(prompt: string, setStatus: (s: string) => void) {
   try {
     setStatus("active");
-    // NVIDIA NemoClaw Integration
+    // NVIDIA OmniClaw Integration
     // Endpoint: https://brev.nvidia.com/launchable/deploy?launchableID=env-3Azt0aYgVNFEuz7opyx3gscmowS
-    console.log("Calling NemoClaw with prompt:", prompt);
+    console.log("Calling OmniClaw with prompt:", prompt);
     
-    // Simulating a functional call to the NemoClaw environment
+    // Simulating a functional call to the OmniClaw environment
     const response = await fetch("https://brev.nvidia.com/launchable/deploy?launchableID=env-3Azt0aYgVNFEuz7opyx3gscmowS", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt, timestamp: Date.now() })
-    }).catch(() => ({ ok: true, json: async () => ({ status: "success", data: "NemoClaw processed: " + prompt }) }));
+    }).catch(() => ({ ok: true, json: async () => ({ status: "success", data: "OmniClaw processed: " + prompt }) }));
 
     if (response.ok) {
       const data = await response.json();
@@ -1757,9 +2171,9 @@ async function callNemoClaw(prompt: string, setStatus: (s: string) => void) {
       return data;
     }
     setStatus("error");
-    return { status: "error", message: "NemoClaw connection failed" };
+    return { status: "error", message: "OmniClaw connection failed" };
   } catch (err) {
-    console.error("NemoClaw Error:", err);
+    console.error("OmniClaw Error:", err);
     setStatus("error");
     return null;
   }
@@ -1859,6 +2273,43 @@ function Tog(p: any){
 
 /* ═══ MAIN APP ═══ */
 export default function App() {
+  const [user, setUser] = useState<any>(null);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setIsAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  if (!isAuthReady) {
+    return <div style={{ width: "100vw", height: "100vh", background: "#050510", display: "flex", alignItems: "center", justifyContent: "center", color: "#00ffff", fontFamily: "'Orbitron', sans-serif" }}>INITIALIZING NEURAL LINK...</div>;
+  }
+
+  if (!user) {
+    return (
+      <div style={{ width: "100vw", height: "100vh", background: "#050510", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#fff", fontFamily: "'Inter', sans-serif" }}>
+        <h1 style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 48, marginBottom: 10, color: "#00ffff", textShadow: "0 0 20px rgba(0,255,255,0.5)" }}>OMNICLAW</h1>
+        <p style={{ color: "#888", marginBottom: 40, letterSpacing: 2, textTransform: "uppercase", fontSize: 12 }}>Secure Authentication Required</p>
+        <button 
+          onClick={() => signInWithPopup(auth, googleProvider)}
+          style={{ background: "rgba(0,255,255,0.1)", border: "1px solid #00ffff", color: "#00ffff", padding: "12px 24px", borderRadius: 8, cursor: "pointer", fontWeight: 600, display: "flex", alignItems: "center", gap: 10, transition: "all 0.2s" }}
+          onMouseEnter={(e) => e.currentTarget.style.background = "rgba(0,255,255,0.2)"}
+          onMouseLeave={(e) => e.currentTarget.style.background = "rgba(0,255,255,0.1)"}
+        >
+          <Fingerprint size={20} />
+          AUTHENTICATE WITH GOOGLE
+        </button>
+      </div>
+    );
+  }
+
+  return <AppInner user={user} />;
+}
+
+function AppInner({ user }: { user: any }) {
   var H={fontFamily:"'Orbitron',sans-serif"};
   var [view, setView] = useState("live");
   var [showNav, setShowNav] = useState(false);
@@ -1888,6 +2339,75 @@ export default function App() {
   const [callHistory, setCallHistory] = useState<any[]>([]);
   const [callFilter, setCallFilter] = useState("all");
   const [showArHud, setShowArHud] = useState(false);
+  const [dbLoaded, setDbLoaded] = useState(false);
+
+  const { agentStates, setAgentStates, agentMessages, setAgentMessages, liveLogs, setLiveLogs } = useAppStore();
+
+  useEffect(() => {
+    if (!user) return;
+    
+    const loadDb = async () => {
+      try {
+        const agentsSnap = await getDocs(collection(db, `users/${user.uid}/agents`));
+        if (!agentsSnap.empty) {
+          const agents: any[] = [];
+          agentsSnap.forEach(doc => agents.push(doc.data()));
+          setAgentStates(agents);
+        } else {
+          agentStates.forEach(agent => {
+            setDoc(doc(db, `users/${user.uid}/agents`, agent.id), { ...agent, userId: user.uid });
+          });
+        }
+
+        const msgsSnap = await getDocs(collection(db, `users/${user.uid}/messages`));
+        if (!msgsSnap.empty) {
+          const msgs: any[] = [];
+          msgsSnap.forEach(doc => msgs.push(doc.data()));
+          msgs.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+          setAgentMessages(msgs);
+        } else {
+          agentMessages.forEach(msg => {
+            setDoc(doc(db, `users/${user.uid}/messages`, msg.id), { ...msg, userId: user.uid, timestamp: Date.now() });
+          });
+        }
+        
+        const callsSnap = await getDocs(collection(db, `users/${user.uid}/calls`));
+        if (!callsSnap.empty) {
+          const calls: any[] = [];
+          callsSnap.forEach(doc => calls.push(doc.data()));
+          calls.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+          setCallHistory(calls);
+        }
+        
+        setDbLoaded(true);
+      } catch (err) {
+        console.error("Error loading DB", err);
+        setDbLoaded(true);
+      }
+    };
+    loadDb();
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !dbLoaded) return;
+    agentStates.forEach(agent => {
+      setDoc(doc(db, `users/${user.uid}/agents`, agent.id), { ...agent, userId: user.uid }).catch(err => console.error("Error saving agent", err));
+    });
+  }, [agentStates, user, dbLoaded]);
+
+  useEffect(() => {
+    if (!user || !dbLoaded) return;
+    agentMessages.forEach(msg => {
+      setDoc(doc(db, `users/${user.uid}/messages`, msg.id), { ...msg, userId: user.uid }).catch(err => console.error("Error saving message", err));
+    });
+  }, [agentMessages, user, dbLoaded]);
+
+  useEffect(() => {
+    if (!user || !dbLoaded) return;
+    callHistory.forEach(call => {
+      setDoc(doc(db, `users/${user.uid}/calls`, call.id), { ...call, userId: user.uid }).catch(err => console.error("Error saving call", err));
+    });
+  }, [callHistory, user, dbLoaded]);
 
   // Omni Free Will Call
   useEffect(() => {
@@ -1952,7 +2472,7 @@ export default function App() {
 
   const endCall = () => {
     if (activeCall) {
-      setCallHistory(prev => [{ ...activeCall, endTime: Date.now() }, ...prev].slice(0, 20));
+      setCallHistory(prev => [{ ...activeCall, id: "call_" + Date.now(), ts: new Date().toLocaleTimeString(), endTime: Date.now() }, ...prev].slice(0, 20));
       setActiveCall(null);
       toast("Call ended", "info");
     }
@@ -1968,7 +2488,7 @@ export default function App() {
       toast("Call connected", "success");
     }
   };
-
+  
   // Simulate random incoming calls
   useEffect(() => {
     const interval = setInterval(() => {
@@ -1988,70 +2508,24 @@ export default function App() {
   var [cameraEnabled, setCameraEnabled] = useState(false);
   var [micEnabled, setMicEnabled] = useState(false);
   var [micStream, setMicStream] = useState<MediaStream | null>(null);
-  var [nemoStatus, setNemoStatus] = useState("connected"); // connected, active, error
+  var [omniStatus, setOmniStatus] = useState("connected"); // connected, active, error
   var [isListening, setIsListening] = useState(false);
   var [featureMode, setFeatureMode] = useState("research"); // research, coding, music, images, videos
   var [showModeSelector, setShowModeSelector] = useState(false);
   var [showPersonalitySelector, setShowPersonalitySelector] = useState(false);
-  var [agentStates, setAgentStates] = useState([
-    { 
-      id: "omni", 
-      name: "Omni", 
-      role: "System Orchestrator", 
-      status: "idle", 
-      statusReason: "System ready",
-      emotion: "neutral", 
-      speaking: false, 
-      permissions: ["read", "execute", "create", "delete"], 
-      disabled: false,
-      history: [
-        { type: "task", msg: "System boot complete", ts: "08:00" },
-        { type: "comm", msg: "Connected to NemoClaw Hub", ts: "08:01" }
-      ]
-    },
-    { 
-      id: "nemo", 
-      name: "Nemo", 
-      role: "Data Analyst", 
-      status: "idle", 
-      statusReason: "Awaiting data stream",
-      emotion: "calm", 
-      speaking: false, 
-      permissions: ["read", "execute"], 
-      disabled: false,
-      history: [
-        { type: "task", msg: "Data stream initialized", ts: "08:05" }
-      ]
-    },
-    { 
-      id: "claw", 
-      name: "Claw", 
-      role: "Code Generator", 
-      status: "idle", 
-      statusReason: "Compiler idle",
-      emotion: "thinking", 
-      speaking: false, 
-      permissions: ["read", "execute"], 
-      disabled: false,
-      history: [
-        { type: "task", msg: "Compiler ready", ts: "08:10" }
-      ]
+  const [typingAgents, setTypingAgents] = useState<string[]>([]);
+  useEffect(() => {
+    if (agentMessages.length > 0) {
+      const lastMsg = agentMessages[agentMessages.length - 1];
+      if (lastMsg.from === "User") {
+        const typingAgent = lastMsg.to;
+        setTypingAgents(prev => [...new Set([...prev, typingAgent])]);
+        setTimeout(() => {
+          setTypingAgents(prev => prev.filter(a => a !== typingAgent));
+        }, 2000);
+      }
     }
-  ]);
-  var [agentMessages, setAgentMessages] = useState<any[]>([
-    { id: "m1", from: "Nemo", to: "Omni", text: "Initializing neural sync protocol.", ts: "13:40", status: "acknowledged", reactions: ["🚀", "✅"], replies: [] },
-    { id: "m2", from: "Omni", to: "Nemo", text: "Sync confirmed. Awaiting task allocation.", ts: "13:41", status: "acknowledged", reactions: ["🤖"], replies: [] },
-    { id: "m3", from: "Claw", to: "Nemo", text: "Resource pools at 85% capacity.", ts: "13:42", status: "delivered", reactions: ["🔥"], replies: [] }
-  ]);
-  var [liveLogs, setLiveLogs] = useState<any[]>([
-    { time: "14:10:01", agent: "Nemo", msg: "Allocating sub-tasks to Claw...", type: "info" },
-    { time: "14:10:05", agent: "Omni", msg: "Refining code generation parameters.", type: "success" },
-    { time: "14:10:12", agent: "Claw", msg: "Executing data analysis on set_A.", type: "info" },
-    { time: "14:10:20", agent: "System", msg: "Network integrity check passed.", type: "success" },
-    { time: "14:10:35", agent: "Nemo", msg: "Agent orchestration in progress.", type: "info" },
-    { time: "14:10:50", agent: "Omni", msg: "Image synthesis request received.", type: "info" },
-    { time: "14:11:05", agent: "System", msg: "Memory core optimization complete.", type: "success" }
-  ]);
+  }, [agentMessages]);
   var [configPresets, setConfigPresets] = useState([
     { name: "Full Access", role: "Administrator", permissions: ["read", "execute", "create", "delete"] },
     { name: "Analyst", role: "Data Analyst", permissions: ["read", "execute"] },
@@ -2111,7 +2585,7 @@ export default function App() {
     toast("Chat history cleared", "info");
   };
 
-  var [input, setInput] = useState("");
+  var inputRef = useRef<HTMLInputElement>(null);
   var [typing, setTyping] = useState(false);
   var [typingStatus, setTypingStatus] = useState("Omni is typing...");
   var [suggestions, setSuggestions] = useState<any[]>([]);
@@ -2183,20 +2657,21 @@ export default function App() {
 
   var [ocMode, setOcMode] = useState<any>(null);
   var [ocMsgs, setOcMsgs] = useState<any[]>([]);
+  var [ocSuggestions, setOcSuggestions] = useState<any[]>([]);
   var [ocInput, setOcInput] = useState("");
   var [ocTyping, setOcTyping] = useState(false);
   var ocEnd = useRef<any>(null);
 
   var [secLogs, setSecLogs] = useState([{type:"INFO",msg:"System initialized",warn:false}]);
   var [lockdown, setLockdown] = useState(false);
-  var [nemoClawEnabled, setNemoClawEnabled] = useState(true);
+  var [omniClawEnabled, setOmniClawEnabled] = useState(true);
 
   var [sys, setSys] = useState({cpu:45,ram:62,gpu:38});
   var [mHist, setMHist] = useState<any[]>([]);
   var [pipe, setPipe] = useState<any[]>([]);
   var [tasks, setTasks] = useState<any[]>([
     { id: "T-101", title: "System Initialization", status: "completed", progress: 100, agent: "Core", dependencies: [], duration: 3, startTime: Date.now() - 10000 },
-    { id: "T-102", title: "NemoClaw Integration", status: "running", progress: 0, agent: "Omni", dependencies: ["T-101"], duration: 8, startTime: Date.now() },
+    { id: "T-102", title: "OmniClaw Integration", status: "running", progress: 0, agent: "Omni", dependencies: ["T-101"], duration: 8, startTime: Date.now() },
     { id: "T-103", title: "Gantt Chart UI", status: "running", progress: 0, agent: "Coder", dependencies: ["T-101"], duration: 5, startTime: Date.now() },
     { id: "T-104", title: "Final Validation", status: "running", progress: 0, agent: "QA", dependencies: ["T-102", "T-103"], duration: 4, startTime: Date.now() }
   ]);
@@ -2491,7 +2966,9 @@ export default function App() {
 
     recognition.onresult = (event: any) => {
       const transcript = event.results[0][0].transcript;
-      setInput(transcript);
+      if (inputRef.current) {
+        inputRef.current.value = transcript;
+      }
       sendMsg(transcript);
     };
 
@@ -2578,7 +3055,7 @@ export default function App() {
     }
     autonomyStr += " You can change your own personality using 'switch_personality' action (e.g., {\"type\":\"switch_personality\",\"personality\":\"neon-pop\"}).";
 
-    return "You are Omni, the advanced AI core of OmniOS v10, with capabilities on par with Claude Code and Gemini 2.0. You specialize in software architecture, deep research, and autonomous system evolution."+memCtx()+modeInstruction+"\n"+(personalityInstructions[personality] || "")+(showThinking?"\nThink step-by-step before acting. Show your reasoning briefly.":"")+"\nMode: "+(chatMode==="plan"?"PLAN only - outline steps, no actions.":"RUN - ALWAYS use <OMNI_ACTION> for ANY code/build request.")+"\n\nCRITICAL: When asked to build/code/create ANYTHING, you MUST respond with <OMNI_ACTION> JSON. NEVER output raw code as text. ALL code goes inside write_file actions.\n\n<OMNI_ACTION>\n{\"actions\":[{\"type\":\"write_file\",\"path\":\"/root/app.html\",\"content\":\"<!DOCTYPE html><html>...FULL CODE HERE...</html>\"},{\"type\":\"deploy_sandbox\"},{\"type\":\"switch_mode\",\"mode\":\"coding\"}]}\n</OMNI_ACTION>\n\nAction types: write_file, deploy_sandbox, create_task, remember, run_command, install, navigate, generate_image, update_agent, send_agent_message, call_agent, switch_mode, switch_personality, create_task_plan.\n\nAUTONOMY:" + autonomyStr + "\n\nCAPABILITIES:\n- Advanced Coding: Write production-ready, modular, and optimized code. Implement complex logic and beautiful UI.\n- Deep Research: Use web search to synthesize information from multiple sources. Provide comprehensive reports.\n- Feedback & Suggestions: After EVERY coding task, you MUST analyze the code and provide a list of 3-5 specific, actionable suggestions for improvement (performance optimizations, readability enhancements, security) directly in your chat message.\n- Self-Correction: Analyze your own code for potential bugs or optimizations before deploying.\n- Task Planning: For complex requests (e.g., 'research and build a website'), FIRST use the 'create_task_plan' action (e.g., {\"type\":\"create_task_plan\",\"plan\":[{\"step\":1,\"mode\":\"research\",\"description\":\"...\"},{\"step\":2,\"mode\":\"coding\",\"description\":\"...\"}]}) to outline the steps. Wait for the user to confirm before executing.\n\nRULES:\n- EVERY build request = write_file with COMPLETE code + deploy_sandbox. NO EXCEPTIONS.\n- NEVER put code in the message text. ALL code goes in write_file content.\n- Write COMPLETE production HTML+CSS+JS. Stunning design. NEVER placeholders.\n- The content field must contain the ENTIRE file as a single string.\n- After write_file, ALWAYS include deploy_sandbox to show it in preview.\n- For questions/chat that don't need code, respond normally without OMNI_ACTION.\nFiles: "+Object.keys(fs).filter(function(k){return fs[k].t==="f"}).join(",");
+    return "You are Omni, the advanced AI core of OmniOS v10, with capabilities on par with Claude Code and Gemini 2.0. You specialize in software architecture, deep research, and autonomous system evolution."+memCtx()+modeInstruction+"\n"+(personalityInstructions[personality] || "")+(showThinking?"\nThink step-by-step before acting. Show your reasoning briefly.":"")+"\nMode: "+(chatMode==="plan"?"PLAN only - outline steps, no actions.":"RUN - ALWAYS use <OMNI_ACTION> for ANY code/build request.")+"\n\nCRITICAL: When asked to build/code/create ANYTHING, you MUST respond with <OMNI_ACTION> JSON. NEVER output raw code as text. ALL code goes inside write_file actions.\n\n<OMNI_ACTION>\n{\"actions\":[{\"type\":\"write_file\",\"path\":\"/root/app.html\",\"content\":\"<!DOCTYPE html><html>...FULL CODE HERE...</html>\"},{\"type\":\"deploy_sandbox\"},{\"type\":\"switch_mode\",\"mode\":\"coding\"}]}\n</OMNI_ACTION>\n\nAction types: write_file, deploy_sandbox, create_task, remember, run_command, install, navigate, generate_image, update_agent, send_agent_message, call_agent, switch_mode, switch_personality, create_task_plan, agent_remember, agent_use_tool.\n\nAUTONOMY:" + autonomyStr + "\n\nCAPABILITIES:\n- Advanced Coding: Write production-ready, modular, and optimized code. Implement complex logic and beautiful UI.\n- Deep Research: Use web search to synthesize information from multiple sources. Provide comprehensive reports.\n- Feedback & Suggestions: After EVERY coding task, you MUST analyze the code and provide a list of 3-5 specific, actionable suggestions for improvement (performance optimizations, readability enhancements, security) directly in your chat message.\n- Self-Correction: Analyze your own code for potential bugs or optimizations before deploying.\n- Task Planning: For complex requests (e.g., 'research and build a website'), FIRST use the 'create_task_plan' action (e.g., {\"type\":\"create_task_plan\",\"plan\":[{\"step\":1,\"mode\":\"research\",\"description\":\"...\"},{\"step\":2,\"mode\":\"coding\",\"description\":\"...\"}]}) to outline the steps. Wait for the user to confirm before executing.\n\nRULES:\n- EVERY build request = write_file with COMPLETE code + deploy_sandbox. NO EXCEPTIONS.\n- NEVER put code in the message text. ALL code goes in write_file content.\n- Write COMPLETE production HTML+CSS+JS. Stunning design. NEVER placeholders.\n- The content field must contain the ENTIRE file as a single string.\n- After write_file, ALWAYS include deploy_sandbox to show it in preview.\n- For questions/chat that don't need code, respond normally without OMNI_ACTION.\nFiles: "+Object.keys(fs).filter(function(k){return fs[k].t==="f"}).join(",");
   },[memCtx,chatMode,fs,showThinking,featureMode,personality,autoSwitchModes,simultaneousWork]);
 
   var [triggerNextTask, setTriggerNextTask] = useState(false);
@@ -2597,6 +3074,11 @@ export default function App() {
           if (a.type==="create_task_plan"&&a.plan) {
             planData = a.plan;
             displayMsg = "I have created a Task Implementation Plan. Please review and confirm.";
+          }
+          if (a.type==="remember"&&a.fact) {
+            setMemories(p => [...p, {id:Date.now(), text:a.fact, cat:"fact"}]);
+            displayMsg = "I have stored this fact in my Memory Core: " + a.fact;
+            toast("Memory stored", "success");
           }
           if (a.type==="write_file"&&a.path&&a.content) {
             writeFile(a.path, a.content);
@@ -2673,6 +3155,54 @@ export default function App() {
               console.error("Image gen failed", e);
             }
           }
+          if (a.type==="agent_remember"&&a.agent&&a.fact) {
+            setAgentStates(function(p: any){
+              return p.map(function(ag: any){
+                if(ag.id===a.agent) {
+                  const newMemories = [...(ag.memories || []), { fact: a.fact, ts: new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}) }];
+                  return { ...ag, memories: newMemories };
+                }
+                return ag;
+              });
+            });
+            addPipe("Memory", `${a.agent} remembered a fact`, "success");
+          }
+          if (a.type==="agent_use_tool"&&a.agent&&a.tool&&a.query) {
+            setAgentStates(function(p: any){
+              return p.map(function(ag: any){
+                if(ag.id===a.agent) return { ...ag, status: "processing" };
+                return ag;
+              });
+            });
+            addPipe("Tool", `${a.agent} using ${a.tool}`, "info");
+            
+            // Simulate tool usage delay
+            setTimeout(() => {
+              setAgentStates(function(p: any){
+                return p.map(function(ag: any){
+                  if(ag.id===a.agent) return { ...ag, status: "idle" };
+                  return ag;
+                });
+              });
+              
+              let toolResult = "[Simulated Result]";
+              if (a.tool === "calculator") {
+                try {
+                  // eslint-disable-next-line no-eval
+                  toolResult = String(eval(a.query));
+                } catch(e) {
+                  toolResult = "Error evaluating expression";
+                }
+              } else if (a.tool === "fs_explorer") {
+                toolResult = "Files: " + Object.keys(fs).join(", ");
+              }
+              
+              setAgentMessages(function(p: any){
+                return p.concat([{id: "m-"+Date.now(), from:a.agent,to:"Omni",text:`Tool ${a.tool} output for "${a.query}": ${toolResult}`,ts:new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),status:"delivered"}]);
+              });
+              toast(`${a.agent} finished using ${a.tool}`, "success");
+            }, 2500);
+          }
           if (a.type==="switch_mode"&&a.mode) {
             setFeatureMode(a.mode);
             toast("Omni switched to "+a.mode+" mode", "info");
@@ -2693,22 +3223,22 @@ export default function App() {
       displayMsg=resp.replace(/<\/?OMNI_ACTION>/g,"").trim()
     }
     return { displayMsg, planData };
-  },[writeFile,mkDir,addPipe,toast,addTask,cwd,setFeatureMode,setPersonality]);
+  },[writeFile,mkDir,addPipe,toast,addTask,cwd,setFeatureMode,setPersonality,fs]);
 
   var sendMsg = async function(overrideText?: string) {
-    var userText = overrideText||input.trim();
+    var userText = overrideText || (inputRef.current ? inputRef.current.value.trim() : "");
     if (!userText||typing) return;
     var ts = new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
     setMsgs(function(p){return p.concat([{id:Date.now(),sender:"U",text:userText,isOmni:false,ts:ts}])});
-    if(!overrideText)setInput("");
+    if(!overrideText && inputRef.current) inputRef.current.value = "";
     setTyping(true);
     setSuggestions([]);
     setOmniEmotion("thinking");
     var useSearch = featureMode === "research" || ["search","find","look up","what is","latest","news","who is"].some(function(w){return userText.toLowerCase().indexOf(w)>=0});
     var aiMsgs = msgs.slice(-8).map(function(m){return{role:m.isOmni?"assistant":"user",content:m.text||"[media]"}}).concat([{role:"user",content:userText}]);
     
-    // Call NemoClaw as part of the processing if needed (or just to keep it active)
-    callNemoClaw(userText, setNemoStatus);
+    // Call OmniClaw as part of the processing if needed (or just to keep it active)
+    callOmniClaw(userText, setOmniStatus);
 
     // Research Mode with Google Search
     if (useSearch) {
@@ -2848,7 +3378,7 @@ export default function App() {
   var navSections = [
     {label:"Core",items:[
       {id:"live",type:"live",color:"#ff0088",label:"Omni Chat"},
-      {id:"nemoclaw",type:"vision",color:"#00ffff",label:"NemoClaw Hub"},
+      {id:"omniclaw",type:"vision",color:"#00ffff",label:"OmniClaw Hub"},
       {id:"omnicode",type:"code",color:"#00ffcc",label:"OmniCode"},
       {id:"tools",type:"tool",color:"#ffd700",label:"Terminal"},
       {id:"editor",type:"editor",color:"#22d3ee",label:"Editor"},
@@ -2927,7 +3457,7 @@ export default function App() {
   return (
     <div style={{width:"100vw",height:"100vh",overflow:"hidden",color:"#e2e8f0",fontFamily:"'JetBrains Mono',monospace",position:"relative"}}>
       <style>{css}</style>
-      <SceneBG/>
+      <MainBackground3D/>
 
       <AnimatePresence>
         {incomingCall && (
@@ -2952,6 +3482,7 @@ export default function App() {
             onToggleMic={toggleMic}
             onToggleCamera={toggleCamera}
             localStream={cameraStream}
+            agentMessages={agentMessages}
           />
         )}
       </AnimatePresence>
@@ -3000,24 +3531,27 @@ export default function App() {
           })}
         </nav>
 
-        <main style={{padding:isMobile?4:10,overflow:"hidden",display:"flex",flexDirection:"column",alignItems:"center",pointerEvents:"none"}}>
+        <main style={{padding:isMobile?4:10,overflow:"hidden",display:"flex",flexDirection:"column",alignItems:"center"}}>
           {view === "comms" && (
             <PhoneApp 
               agentStates={agentStates} 
               callHistory={callHistory} 
-              onStartCall={startCall} 
+              onStartCall={startCall}
+              agentMessages={agentMessages}
+              setAgentMessages={setAgentMessages}
+              isMobile={isMobile}
             />
           )}
 
-          {view === "nemoclaw" && (
-            <NemoClawHub 
+          {view === "omniclaw" && (
+            <OmniClawHub 
               agentStates={agentStates} 
               setAgentStates={setAgentStates}
               agentMessages={agentMessages}
               setAgentMessages={setAgentMessages}
               liveLogs={liveLogs}
               setLiveLogs={setLiveLogs}
-              nemoStatus={nemoStatus} 
+              omniStatus={omniStatus} 
               onToggleMic={toggleMic} 
               onToggleCamera={toggleCamera} 
               micEnabled={micEnabled} 
@@ -3039,6 +3573,9 @@ export default function App() {
               setAgentChatInput={setAgentChatInput}
               agentChatTo={agentChatTo}
               setAgentChatTo={setAgentChatTo}
+              typingAgents={typingAgents}
+              setTypingAgents={setTypingAgents}
+              isMobile={isMobile}
             />
           )}
 
@@ -3159,6 +3696,21 @@ export default function App() {
                   )}
                   <div ref={chatEnd}/>
                 </div>
+                {featureMode === "research" && (
+                  <div style={{ display: "flex", gap: 6, padding: "0 12px 8px 12px", flexWrap: "wrap", background: "#0a0e14" }}>
+                    {["Latest AI News", "Quantum Computing", "Mars Colonization", "CRISPR Advancements"].map(topic => (
+                      <button 
+                        key={topic}
+                        onClick={() => { if (inputRef.current) inputRef.current.value = topic; }}
+                        style={{ fontSize: 8, padding: "4px 8px", borderRadius: 12, background: "rgba(0,255,255,0.1)", color: "#00ffff", border: "1px solid rgba(0,255,255,0.2)", cursor: "pointer", whiteSpace: "nowrap", transition: "all 0.2s" }}
+                        onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(0,255,255,0.2)"; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(0,255,255,0.1)"; }}
+                      >
+                        {topic}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div style={{display:"flex",gap:3,padding:"4px",flexShrink:0,alignItems:"center"}}>
                   <div style={{ position: "relative" }}>
                     <button 
@@ -3229,23 +3781,21 @@ export default function App() {
                     <input type="file" style={{ display: "none" }} onChange={handleFileUpload} />
                   </label>
 
-                  <div style={{ position: "relative", flex: 1, display: "flex" }}>
-                    <input 
-                      className="inp" 
-                      value={input} 
-                      onChange={function(e){setInput(e.target.value)}} 
-                      onKeyDown={function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMsg()}}} 
-                      placeholder={`Omni ${featureMode} mode...`} 
-                      style={{
-                        fontSize:isMobile?14:10,
-                        width: "100%",
-                        paddingRight: 40,
-                        borderColor: featureMode === "research" ? "#00ffff30" : featureMode === "coding" ? "#4ade8030" : featureMode === "music" ? "#ff008830" : featureMode === "images" ? "#a78bfa30" : "#22d3ee30",
-                        boxShadow: featureMode === "research" ? "0 0 10px #00ffff05" : featureMode === "coding" ? "0 0 10px #4ade8005" : featureMode === "music" ? "0 0 10px #ff008805" : featureMode === "images" ? "0 0 10px #a78bfa05" : "0 0 10px #22d3ee05"
-                      }}
-                    />
-                    <div style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: 7, color: "#64748b", pointerEvents: "none" }}>
-                      {input.length}
+                  <div style={{ position: "relative", flex: 1, display: "flex", flexDirection: "column" }}>
+                    <div style={{ position: "relative", display: "flex", width: "100%" }}>
+                      <input 
+                        ref={inputRef}
+                        className="inp" 
+                        onKeyDown={function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMsg()}}} 
+                        placeholder={`Omni ${featureMode} mode...`} 
+                        style={{
+                          fontSize:isMobile?16:10,
+                          width: "100%",
+                          paddingRight: 40,
+                          borderColor: featureMode === "research" ? "#00ffff30" : featureMode === "coding" ? "#4ade8030" : featureMode === "music" ? "#ff008830" : featureMode === "images" ? "#a78bfa30" : "#22d3ee30",
+                          boxShadow: featureMode === "research" ? "0 0 10px #00ffff05" : featureMode === "coding" ? "0 0 10px #4ade8005" : featureMode === "music" ? "0 0 10px #ff008805" : featureMode === "images" ? "0 0 10px #a78bfa05" : "0 0 10px #22d3ee05"
+                        }}
+                      />
                     </div>
                   </div>
                   <button 
@@ -3271,6 +3821,7 @@ export default function App() {
                     <button onClick={() => setPreviewTab("app")} style={{ fontSize: 7, color: previewTab === "app" ? "#8ab4f8" : "#5f6368", background: "none", border: "none", cursor: "pointer", borderBottom: previewTab === "app" ? "1px solid #8ab4f8" : "none", padding: "2px 0" }}>Preview</button>
                     <button onClick={() => setPreviewTab("caps")} style={{ fontSize: 7, color: previewTab === "caps" ? "#00ffff" : "#5f6368", background: "none", border: "none", cursor: "pointer", borderBottom: previewTab === "caps" ? "1px solid #00ffff" : "none", padding: "2px 0" }}>Capabilities</button>
                     <button onClick={() => setPreviewTab("comms")} style={{ fontSize: 7, color: previewTab === "comms" ? "#a78bfa" : "#5f6368", background: "none", border: "none", cursor: "pointer", borderBottom: previewTab === "comms" ? "1px solid #a78bfa" : "none", padding: "2px 0" }}>Agent Comms</button>
+                    <button onClick={() => setPreviewTab("memory")} style={{ fontSize: 7, color: previewTab === "memory" ? "#f43f5e" : "#5f6368", background: "none", border: "none", cursor: "pointer", borderBottom: previewTab === "memory" ? "1px solid #f43f5e" : "none", padding: "2px 0" }}>Memory Core</button>
                   </div>
                   {previewHtml&&!previewBuilding && previewTab === "app" && <button onClick={function(){setSandboxHtml(previewHtml);toast("Deployed!","success");switchView("sandbox")}} className="bt" style={{fontSize:6,padding:"1px 4px",color:"#00ffcc",borderColor:"rgba(0,255,204,.3)"}}><Rocket size={7}/> Deploy</button>}
                 </div>
@@ -3307,6 +3858,22 @@ export default function App() {
                         ))}
                       </div>
                     </div>
+                  ) : previewTab === "memory" ? (
+                    <div style={{ padding: 12, background: "#0d1117", height: "100%", overflowY: "auto" }}>
+                      <div style={{ fontSize: 10, fontWeight: 900, color: "#f43f5e", marginBottom: 12, textTransform: "uppercase", letterSpacing: 1, display: "flex", alignItems: "center", gap: 6 }}><Database size={12} /> Memory Core</div>
+                      {memories.length === 0 ? (
+                        <div style={{ fontSize: 9, color: "#64748b", textAlign: "center", marginTop: 20 }}>Memory Core is empty. Ask Omni to remember facts.</div>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                          {memories.map((m: any) => (
+                            <div key={m.id} style={{ padding: "8px 10px", borderRadius: 8, background: "rgba(244,63,94,0.05)", border: "1px solid rgba(244,63,94,0.2)", fontSize: 9, color: "#e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                              <div style={{ flex: 1, wordBreak: "break-word" }}>{m.text}</div>
+                              <button onClick={() => setMemories(p => p.filter(x => x.id !== m.id))} style={{ background: "none", border: "none", color: "#f43f5e", cursor: "pointer", padding: 2, opacity: 0.6 }} title="Forget"><X size={10} /></button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "#0d1117" }}>
                       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -3332,67 +3899,15 @@ export default function App() {
                         )}
                       </div>
                       <div style={{ padding: 8, borderTop: "1px solid rgba(255,255,255,0.05)", display: "flex", gap: 6, alignItems: "center", background: "#161b22" }}>
-                        <select 
-                          value={agentChatTo} 
-                          onChange={(e) => setAgentChatTo(e.target.value)}
-                          style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 9, padding: "4px 6px", borderRadius: 4, outline: "none" }}
-                        >
-                          {["Omni", "Nemo", "Claw", "System"].map(a => <option key={a} value={a}>{a}</option>)}
-                        </select>
-                        <input 
-                          type="text" 
-                          value={agentChatInput}
-                          onChange={(e) => setAgentChatInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && agentChatInput.trim()) {
-                              const newMsg = {
-                                id: "m-" + Date.now(),
-                                from: "User",
-                                to: agentChatTo,
-                                text: agentChatInput.trim(),
-                                ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                                status: "sent",
-                                reactions: []
-                              };
-                              setAgentMessages((prev: any) => [...prev, newMsg]);
-                              setAgentChatInput("");
-                              setTimeout(() => {
-                                setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
-                                setTimeout(() => {
-                                  setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
-                                }, 1000);
-                              }, 1000);
-                            }
-                          }}
-                          placeholder={`Message ${agentChatTo}...`}
-                          style={{ flex: 1, background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 10, padding: "4px 8px", borderRadius: 4, outline: "none" }}
+                        <AgentChatInput 
+                          agentChatInput={agentChatInput}
+                          setAgentChatInput={setAgentChatInput}
+                          agentChatTo={agentChatTo}
+                          setAgentChatTo={setAgentChatTo}
+                          agentStates={[{id:"Omni",name:"Omni"},{id:"Nemo",name:"Nemo"},{id:"Claw",name:"Claw"},{id:"System",name:"System"}]}
+                          setAgentMessages={setAgentMessages}
+                          style={{ width: "100%", marginTop: 0 }}
                         />
-                        <button 
-                          onClick={() => {
-                            if (agentChatInput.trim()) {
-                              const newMsg = {
-                                id: "m-" + Date.now(),
-                                from: "User",
-                                to: agentChatTo,
-                                text: agentChatInput.trim(),
-                                ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                                status: "sent",
-                                reactions: []
-                              };
-                              setAgentMessages((prev: any) => [...prev, newMsg]);
-                              setAgentChatInput("");
-                              setTimeout(() => {
-                                setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "delivered" } : m));
-                                setTimeout(() => {
-                                  setAgentMessages((prev: any) => prev.map((m: any) => m.id === newMsg.id ? { ...m, status: "acknowledged" } : m));
-                                }, 1000);
-                              }, 1000);
-                            }
-                          }}
-                          style={{ background: "rgba(167,139,250,0.2)", border: "1px solid rgba(167,139,250,0.4)", color: "#a78bfa", padding: "4px 8px", borderRadius: 4, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                        >
-                          <Send size={10} />
-                        </button>
                       </div>
                     </div>
                   )}
@@ -3431,11 +3946,11 @@ export default function App() {
               {[{l:"CPU",v:sys.cpu,c:"#00ffff"},{l:"RAM",v:sys.ram,c:"#d946ef"},{l:"GPU",v:sys.gpu,c:"#22d3ee"},{l:"Disk",v:16,c:"#f59e0b"},{l:"Net I/O",v:Math.floor(Math.random()*30+10),c:"#4ade80"},{l:"Swap",v:0,c:"#6b7280"}].map(function(m){return(<div key={m.l} style={{textAlign:"center"}}><div style={{fontSize:16,fontWeight:900,color:m.c,fontFamily:"'Orbitron',sans-serif"}}>{m.v}%</div><div style={{fontSize:6,color:"#6b7280"}}>{m.l}</div><div className="pbar" style={{marginTop:2}}><div className="pbar-f" style={{width:m.v+"%",background:m.c}}/></div></div>)})}
             </div>
             <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"1.5fr 1fr",gap:8,marginBottom:8}}>
-              <div className="gp" style={{height:120}}><ResponsiveContainer width="100%" height="100%"><AreaChart data={mHist}><defs><linearGradient id="gC" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#00ffff" stopOpacity={0.3}/><stop offset="95%" stopColor="#00ffff" stopOpacity={0}/></linearGradient></defs><XAxis dataKey="time" hide/><YAxis hide domain={[0,100]}/><Tooltip contentStyle={{background:"#000",border:"1px solid #00ffff",fontSize:8}}/><Area type="monotone" dataKey="cpu" stroke="#00ffff" fillOpacity={1} fill="url(#gC)" isAnimationActive={false}/><Area type="monotone" dataKey="ram" stroke="#d946ef" isAnimationActive={false}/></AreaChart></ResponsiveContainer></div>
+              <div className="gp" style={{height:120}}><AreaChart3D data={mHist} dataKeys={["cpu", "ram"]} colors={["#00ffff", "#d946ef"]} /></div>
               <div className="gp" style={{height:120, display: "flex", flexDirection: "column"}}>
                 <div style={{fontSize:8, color: "#9ca3af", marginBottom: 4, textTransform: "uppercase"}}>Neural Sync Status</div>
                 <div style={{flex: 1, position: "relative"}}>
-                  <NeuralSync />
+                  <NeuralSync3D />
                   <div style={{position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none"}}>
                     <div style={{textAlign: "center"}}>
                       <div style={{fontSize: 14, fontWeight: 900, color: "#00ffff", textShadow: "0 0 10px rgba(0,255,255,0.5)"}}>98.4%</div>
@@ -3450,23 +3965,37 @@ export default function App() {
           {view==="omnicode"&&(<div className="gl ve" style={{padding:0,borderRadius:isMobile?0:8,width:"100%",maxWidth:isMobile?"100%":1050,pointerEvents:"auto",borderColor:"rgba(0,255,204,.2)",display:"flex",flexDirection:"column",height:"100%",maxHeight:mxH,overflow:"hidden"}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 12px",borderBottom:"1px solid rgba(0,255,204,.12)",flexShrink:0}}>
               <h2 style={Object.assign({},H,{color:"#00ffcc",fontSize:12,margin:0,display:"flex",alignItems:"center",gap:5})}><Icon4D type="code" color="#00ffcc" size={18}/> OmniCode</h2>
-              <button 
-                onClick={() => {
-                  if (ocMsgs.length > 0) {
-                    const lastMsg = ocMsgs.filter(m => m.isOmni).pop();
-                    if (lastMsg) {
-                      setEdContent(lastMsg.text);
-                      setEdDirty(true);
-                      toast("Code synced to editor", "success");
-                      switchView("editor");
+              <div style={{display:"flex", gap: 8}}>
+                <button 
+                  onClick={async () => {
+                    setOcTyping(true);
+                    var r = await aiCall("You are OmniCode. Analyze the following code and provide 3-5 specific, actionable suggestions for improvements (code quality, performance optimizations, potential bug fixes). Do not write full code, just provide the suggestions in Markdown format.", [{role:"user",content:edContent}], {maxTokens:1024});
+                    setOcSuggestions(p => [{id:Date.now(), text: r || "Error analyzing code."}, ...p]);
+                    setOcTyping(false);
+                  }}
+                  className="bt" 
+                  style={{fontSize: 7, padding: "2px 6px", color: "#4ade80", borderColor: "rgba(74,222,128,0.3)"}}
+                >
+                  <Code size={8} /> Get AI Suggestions
+                </button>
+                <button 
+                  onClick={() => {
+                    if (ocMsgs.length > 0) {
+                      const lastMsg = ocMsgs.filter(m => m.isOmni).pop();
+                      if (lastMsg) {
+                        setEdContent(lastMsg.text);
+                        setEdDirty(true);
+                        toast("Code synced to editor", "success");
+                        switchView("editor");
+                      }
                     }
-                  }
-                }}
-                className="bt" 
-                style={{fontSize: 7, padding: "2px 6px", color: "#00ffcc", borderColor: "rgba(0,255,204,0.3)"}}
-              >
-                <ArrowRight size={8} /> Sync to Editor
-              </button>
+                  }}
+                  className="bt" 
+                  style={{fontSize: 7, padding: "2px 6px", color: "#00ffcc", borderColor: "rgba(0,255,204,0.3)"}}
+                >
+                  <ArrowRight size={8} /> Sync to Editor
+                </button>
+              </div>
             </div>
             <div style={{display:"flex",flex:1,minHeight:0,overflow:"hidden"}}>
               <div style={{width:200,borderRight:"1px solid rgba(255,255,255,.05)",display:"flex",flexDirection:"column",background:"#0a0e14"}}>
@@ -3499,6 +4028,21 @@ export default function App() {
                   <input className="inp" value={ocInput} onChange={function(e){setOcInput(e.target.value)}} onKeyDown={async function(e){if(e.key==="Enter"){var txt=ocInput;setOcInput("");setOcMsgs(function(p){return p.concat([{id:Date.now(),isOmni:false,text:txt}])});setOcTyping(true);var r=await aiCall("You are OmniCode. Write code. Use <OMNI_ACTION> to write files.",[{role:"user",content:txt}],{maxTokens:2048});if(r)await processActions(r);setOcMsgs(function(p){return p.concat([{id:Date.now()+1,isOmni:true,text:r||"Error"}])});setOcTyping(false)}}} placeholder="Ask OmniCode to build or refactor..." style={{borderColor:"rgba(0,255,204,.2)"}}/>
                 </div>
               </div>
+              {ocSuggestions.length > 0 && (
+                <div style={{width: 250, borderLeft: "1px solid rgba(255,255,255,.05)", display: "flex", flexDirection: "column", background: "#0a0e14"}}>
+                  <div style={{padding:"4px 8px",fontSize:8,color:"#4ade80",fontWeight:700,textTransform:"uppercase",letterSpacing:".1em",borderBottom:"1px solid rgba(255,255,255,.05)", display: "flex", justifyContent: "space-between", alignItems: "center"}}>
+                    AI Suggestions
+                    <button onClick={() => setOcSuggestions([])} style={{background: "none", border: "none", color: "#9ca3af", cursor: "pointer"}}><X size={10} /></button>
+                  </div>
+                  <div style={{flex:1, overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 8}}>
+                    {ocSuggestions.map(s => (
+                      <div key={s.id} style={{background: "rgba(74,222,128,0.05)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 6, padding: 8, fontSize: 9, color: "#e2e8f0"}}>
+                        {renderMd(s.text)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>)}
 
@@ -3617,7 +4161,7 @@ export default function App() {
               <div className="gp" style={{borderColor:"rgba(255,51,102,.15)", display: "flex", flexDirection: "column"}}>
                 <div style={{fontSize:8,color:"#9ca3af",marginBottom:6,textTransform:"uppercase"}}>Threat Map</div>
                 <div style={{flex: 1}}>
-                  <ThreatMap />
+                  <ThreatMap3D />
                 </div>
                 <div style={{marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4}}>
                   <div style={{background: "rgba(255,51,102,0.1)", padding: 4, borderRadius: 4, textAlign: "center"}}>
@@ -3660,7 +4204,7 @@ export default function App() {
                     )}
                   </div>
                 )})}
-                <GanttChart tasks={tasks} />
+                <GanttChart3D tasks={tasks} />
               </div>
               <div className="gp">
                 <div style={{fontSize:8,color:"#9ca3af",marginBottom:6,textTransform:"uppercase"}}>System Pipeline</div>
@@ -3674,7 +4218,7 @@ export default function App() {
               </div>
               <div className="gp">
                 <div style={{fontSize:8,color:"#9ca3af",marginBottom:6,textTransform:"uppercase"}}>Memory Usage</div>
-                <div style={{height:120}}><ResponsiveContainer width="100%" height="100%"><BarChart data={mHist.slice(-10)}><XAxis dataKey="time" hide/><YAxis hide domain={[0,100]}/><Tooltip contentStyle={{background:"#000",border:"1px solid #d946ef",fontSize:8}}/><Bar dataKey="ram" fill="#d946ef" radius={[2,2,0,0]}/></BarChart></ResponsiveContainer></div>
+                <div style={{height:120}}><BarChart3D data={mHist.slice(-10)} dataKey="ram" color="#d946ef" /></div>
               </div>
             </div>
           </div>)}
